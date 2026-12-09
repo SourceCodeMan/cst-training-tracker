@@ -1,6 +1,6 @@
-# CST Training Tracker
+# Safety Team Training Tracker
 
-Tablet-friendly tracker for a Church Safety Team training program: a digital version of the posted *Defensive Pistol Qualification* sheet, a range-day score entry screen (the clipboard), and logins for participants, churches/businesses, and program admins.
+Tablet-friendly tracker for a safety team training program (churches or businesses): a digital version of the posted *Defensive Pistol Qualification* sheet, a range-day score entry screen (the clipboard), and logins for participants, churches/businesses, and program admins.
 
 ## Run it
 Requires **Node.js 22.13 or newer** (`node -v` to check; get the LTS from nodejs.org).
@@ -47,3 +47,16 @@ See `docs/TEST-PLAN.md` for the regression strategy and the tablet user-testing 
 
 ## Deploy
 A `Dockerfile` is included (mount a volume at `/data`, put it behind HTTPS; `COOKIE_SECURE=1` is set in the image). Domain and hosting are still to be chosen.
+
+## Optional features (environment variables)
+- **Stripe billing** (test mode until prices are set): `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_TEAM`, `STRIPE_PRICE_PROGRAM`. See [docs/BILLING.md](docs/BILLING.md).
+- **Paper score sheet photos** (Admin > Import > 3): `ANTHROPIC_API_KEY`, a Claude Console API key (console.anthropic.com > API keys). The photo, course names and roster names are sent to Anthropic's API to read the sheet; nothing is imported until an admin imports the CSV.
+
+## Data retention
+Removing a person or church archives it: it drops off rosters, sign-up and boards, and can be restored. Archived records (and their scores) are kept for 5 years, then removed for good by an hourly sweep (`src/retention.js`). A record with no history at all (a typo or duplicate) is removed straight away.
+
+## Tests
+- `npm run test:unit`, `npm run test:api`: fast, no browser.
+- `npm run test:e2e`, `npm run test:uat`: tablet-sized browser flows and end-user journeys (report in `test-results/uat-report.html`).
+- `npm run test:buttons`: signs in as each kind of user (visitor, church shooter, independent shooter, church leader, range officer, program admin) and presses every button and link on every page they can reach. Report in `test-results/button-sweep.html`.
+- Browser tests use Playwright's Chromium if installed, otherwise the machine's Chrome.

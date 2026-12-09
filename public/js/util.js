@@ -58,3 +58,16 @@ export const utcDate = (s) => new Date(String(s).replace(' ', 'T') + (String(s).
 export const fmtWhen = (s) => utcDate(s).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 export const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 export const groupClass = (key) => ({ ro_attend: 'th-ro', ro_target: 'th-ro', four_corners: 'th-g2', a2: 'th-g3', a3: 'th-g3', a2p1: 'th-g3', h3: 'th-g3', cc_qual: 'th-g4', fast: 'th-g5' }[key] || 'th-info');
+
+/** Class times: "18:00" -> "6:00 PM"; "2030-01-08" -> "Tue, Jan 8". */
+export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export function fmtClock(hhmm) {
+  if (!hhmm) return '';
+  const [hh, mm] = hhmm.split(':').map(Number);
+  return new Date(2000, 0, 1, hh, mm).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+export function fmtDay(ymd) {
+  if (!ymd) return '';
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+}

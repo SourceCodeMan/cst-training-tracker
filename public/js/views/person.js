@@ -2,6 +2,7 @@ import { h, toast, fmtValue, fmtGoal, fmtTime, fmtDate, fmtWhen, confirmDialog }
 import * as A from '../api.js';
 import { state, render, refreshMe, joinRow } from '../main.js';
 import { seasonPicker } from './board.js';
+import { fmtClock, fmtDay } from '../util.js';
 
 export async function myScores(el) {
   const me = state.me;
@@ -35,9 +36,12 @@ async function renderPerson(el, id, { self }) {
       h('button', { class: 'btn secondary noprint', onclick: () => editProfile(p, () => render()) }, 'Edit profile')));
 
   const cards = h('div', { class: 'cards', style: 'margin-top:1rem' }, d.items.map((it) => itemCard(it, d, id)));
-  if (self && !p.org) el.append(h('div', { class: 'notice' }, h('strong', null, 'Not on a church roster yet. '), 'Enter the join code your church leader gave you:', h('div', { style: 'margin-top:.5rem' }, joinRow())));
-  el.append(profile, h('h2', null, `Training progress \u00B7 ${d.season === 'all' ? 'all seasons' : d.season}`), h('p', { class: 'muted small' }, 'Set your own goal for any course. Your church may also set a church-wide goal.'), cards,
-    !self && h('p', { style: 'margin-top:1rem' }, h('a', { href: isAdmin ? '#/admin/people' : '#/church' }, '← Back')));
+  const cc = self && p.org ? await classesCard() : null;
+  if (self && !p.org) el.append(h('div', { class: 'notice' }, h('strong', null, 'Not on a church roster yet. '), 'Pick your church in Edit profile, or enter the join code your church leader gave you:', h('div', { style: 'margin-top:.5rem' }, joinRow())));
+  el.append(profile); if (cc) el.append(cc);
+  el.append(h('h2', null, `Training progress \u00B7 ${d.season === 'all' ? 'all seasons' : d.season}`), h('p', { class: 'muted small' }, 'Set your own goal for any course. Your church may also set a church-wide goal.'), cards);
+  // Native append() prints false as text, so add optional parts separately.
+  if (!self) el.append(h('p', { style: 'margin-top:1rem' }, h('a', { href: isAdmin ? '#/admin/people' : '#/church' }, '← Back')));
 }
 
 function itemCard(it, d, personId) {
@@ -89,9 +93,47 @@ function history(it, rows, personId) {
 function editProfile(p, done) {
   const name = h('input', { value: p.name }), email = h('input', { type: 'email', value: p.email || '' }), cwp = h('input', { value: p.cwp_exp || '', placeholder: 'e.g. 7/15/2029' });
   const err = h('div', { class: 'error', role: 'alert' });
+  // Shooters pick their own church here (program admins can set anyone's). Church admins editing a member don't get this.
+  const canSetChurch = state.me.roles.admin || (state.me.person && state.me.person.id === p.id);
+  const curOrg = p.org ? String(p.org.id) : '';
+  const church = canSetChurch && h('select', { 'aria-label': 'Church' }, h('option', { value: '' }, 'Independent (no church)'), p.org && h('option', { value: curOrg, selected: true }, p.org.name));
+  if (church) A.get('/churches').then(({ orgs }) => { church.replaceChildren(h('option', { value: '' }, 'Independent (no church)'), ...orgs.map((o) => h('option', { value: String(o.id), selected: String(o.id) === curOrg }, o.name)),
+    ...(curOrg && !orgs.some((o) => String(o.id) === curOrg) ? [h('option', { value: curOrg, selected: true }, 'Current church (archived)')] : [])); }).catch(() => {});
   import('../util.js').then(({ modal }) => modal('Edit profile', h('div', null,
     h('label', { class: 'field' }, h('span', null, 'Name'), name), h('label', { class: 'field' }, h('span', null, 'Email'), email),
+    church && h('label', { class: 'field' }, h('span', null, 'Church'), church),
     h('label', { class: 'field' }, h('span', null, 'SC CWP expiration'), cwp), err), { actions: (close) => [
     h('button', { class: 'btn secondary', onclick: close }, 'Cancel'),
-    h('button', { class: 'btn', onclick: async () => { try { await A.patch('/people/' + p.id, { name: name.value, email: email.value, cwp_exp: cwp.value }); close(); done(); } catch (e) { err.textContent = e.message; } } }, 'Save')] }));
+    h('button', { class: 'btn', onclick: async () => {
+      try {
+        const body = { name: name.value, email: email.value, cwp_exp: cwp.value };
+        if (church && church.value !== curOrg) body.org_id = church.value || null;
+        await A.patch('/people/' + p.id, body);
+        if (body.org_id !== undefined) await refreshMe(); // Team Board's default church follows
+        close(); done();
+      } catch (e) { err.textContent = e.message; }
+    } }, 'Save')] }));
+}
+
+/** "Classes" card for a shooter: their church's upcoming classes, with I'm coming / Check in on class day. */
+async function classesCard() {
+  let classes;
+  try { ({ classes } = await A.get('/classes/mine')); } catch { return null; }
+  if (!classes.length) return null;
+  const act = (c, action, msg) => async () => { try { await A.post(`/classes/${c.id}/attend`, { action }); toast(msg); render(); } catch (e) { toast(e.message, true); } };
+  const row = (c) => {
+    const when = `${c.today ? 'Today' : fmtDay(c.next_date)}, ${fmtClock(c.start_time)} to ${fmtClock(c.end_time)}`;
+    let status, buttons = [];
+    if (c.checked_in) status = h('span', { class: 'badge ok' }, '\u2713 Checked in');
+    else if (c.today) {
+      if (c.coming) status = h('span', { class: 'badge ok' }, 'You\u2019re on the list');
+      if (c.canCheckIn) buttons.push(h('button', { class: 'btn', onclick: act(c, 'here', 'Checked in. See you on the line!') }, 'I\u2019m here \u2014 check in'));
+      else if (c.canSignUp && !c.coming) buttons.push(h('button', { class: 'btn', onclick: act(c, 'coming', 'Thanks! You\u2019re on the list.') }, 'I\u2019m coming'));
+      if (c.coming && !c.canCheckIn) status = h('span', null, status, h('span', { class: 'muted small' }, ` Check-in opens at ${fmtClock(c.checkInOpens)}.`));
+      if (c.coming) buttons.push(h('button', { class: 'btn secondary small', onclick: act(c, 'cancel', 'Taken off the list') }, 'Can\u2019t make it'));
+    } else status = h('span', { class: 'muted small' }, 'Sign-up opens on class day.');
+    return h('div', { class: 'row class-row', style: 'justify-content:space-between;padding:.6rem 0;border-top:1px solid var(--line)' },
+      h('div', null, h('strong', null, c.title), h('div', { class: 'muted' }, when), status), h('div', { class: 'row' }, buttons));
+  };
+  return h('div', { class: 'card', style: 'margin-top:1rem' }, h('h2', { style: 'margin:0 0 .3rem' }, 'Classes'), classes.slice(0, 4).map(row));
 }

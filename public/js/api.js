@@ -10,7 +10,7 @@ export async function api(method, path, body) {
   if (res.headers.get('x-cst-cache')) globalThis.cstOffline = true; // served from the tablet's saved copy
   let data = null;
   try { data = await res.json(); } catch { /* empty */ }
-  if (!res.ok) throw new ApiError((data && data.error) || `Request failed (${res.status})`, res.status);
+  if (!res.ok) { const e = new ApiError((data && data.error) || `Request failed (${res.status})`, res.status); e.data = data; throw e; }
   return data;
 }
 export const get = (p) => api('GET', p);

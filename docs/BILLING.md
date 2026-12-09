@@ -1,18 +1,35 @@
-# Billing: decisions still open, and how the code is ready for them
+# Billing
 
-Nothing is charged today. Churches start on a `trial` account with no limit. The Admin > Billing screen already lets you set a plan, status (`trialing`, `active`, `past_due`, `canceled`) and a seat limit per church, and the app enforces them (402 with a friendly message; sign-ups past the limit still get an account, just without joining the church).
+Prices are $0 for now and nothing is charged. Stripe is wired in **test mode** so it can be switched on once prices are decided.
 
-## Options
-| Model | Pros | Cons | Fit with the code |
-|---|---|---|---|
-| Per church (flat tiers by roster size) | Simple invoices; the church pays, participants pay nothing | Someone has to chase churches | `billing_accounts(owner_type='org')`, `seat_limit` is the tier cap. Works today |
-| Per participant (seat) | Scales with usage | Participants or churches need a card each | Count = `billing.seatUsage()`; same table |
-| Per person (individuals pay) | No church admin needed | Friction for a ministry tool | `billing_accounts(owner_type='user')` is in the schema; no enforcement yet |
+## How it works
+- A church leader opens **My Church > Church settings > Plan** and picks Starter (up to 25), Team (up to 100) or Program (unlimited).
+- That opens Stripe Checkout (Stripe's own page; we never see card numbers).
+- Stripe calls `POST /api/stripe/webhook`. The app checks the signature, then sets the church's plan and status (`active`, `past_due`, `canceled`) in `billing_accounts`. Each event is applied once even if Stripe repeats it.
+- **Manage billing** opens Stripe's customer portal (change card, invoices, cancel).
+- `canAddPeople()` enforces it: a church that is `past_due` or `canceled`, or at its plan's limit, can't add people. Existing data stays visible.
+- The program admin can still set any church's plan by hand under **Admin > Billing** (e.g. to comp a church).
 
-Recommendation to discuss: **per church with tiers** (e.g. up to 25 / 100 / unlimited), with the program admin able to comp a church. It matches how these programs are run (the church sponsors the team) and needs the least new UI.
+## What to set up in Stripe (test mode first)
+1. In the Stripe Dashboard, switch on **Test mode**.
+2. **Products**: create three products with a recurring price each (Starter, Team, Program). Copy each price ID (`price_...`).
+3. **Developers > API keys**: copy the secret key (`sk_test_...`).
+4. **Developers > Webhooks > Add endpoint**: `https://YOUR-SITE/api/stripe/webhook`, events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`. Copy the signing secret (`whsec_...`).
+5. **Settings > Billing > Customer portal**: turn it on.
+6. Set these on the server and restart:
 
-## To switch on later
-1. Pick a provider (Stripe is the usual). Store `provider_customer_id`, `current_period_end` on `billing_accounts`.
-2. Add a webhook endpoint that maps provider events to `status` (`active` / `past_due` / `canceled`). `canAddPeople()` already blocks adds when `past_due` or `canceled`.
-3. Add a "Manage billing" button on the church Settings tab (provider's hosted portal).
-4. Decide the read-only policy for lapsed churches (today: existing data stays visible; only adding people is blocked).
+```
+STRIPE_SECRET_KEY=sk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+STRIPE_PRICE_STARTER=price_...
+STRIPE_PRICE_TEAM=price_...
+STRIPE_PRICE_PROGRAM=price_...
+```
+
+Test with Stripe's test card 4242 4242 4242 4242. To try webhooks on your own computer, use the Stripe CLI: `stripe listen --forward-to localhost:3000/api/stripe/webhook`.
+
+A live key (`sk_live_...`) is refused unless `STRIPE_ALLOW_LIVE=1` is also set, so nobody gets charged by accident.
+
+## Still to decide
+- The real prices and tier sizes (the public Pricing page shows $0 until `PRICES_FINAL` is set in `public/js/views/marketing.js`).
+- Whether a lapsed church becomes read-only (today only adding people is blocked).

@@ -13,8 +13,12 @@ function meView(db, user) {
     const org = person.org_id ? db.prepare('SELECT id,name FROM orgs WHERE id=?').get(person.org_id) : null;
     person = { id: person.id, name: person.name, org, cwp_exp: person.cwp_exp };
   }
+  // The church whose logo shows in the header: the one they shoot for, else the first one they lead.
+  const brandId = (person && person.org && person.org.id) || (user.orgAdminOf[0] && user.orgAdminOf[0].id);
+  const brandRow = brandId ? db.prepare('SELECT id,name,logo_updated FROM orgs WHERE id=?').get(brandId) : null;
+  const brand = brandRow && brandRow.logo_updated ? { org_id: brandRow.id, name: brandRow.name, logo_url: `/api/orgs/${brandRow.id}/logo?v=${brandRow.logo_updated}` } : null;
   return {
-    id: user.id, name: user.name, email: user.email,
+    id: user.id, name: user.name, email: user.email, brand,
     roles: { admin: user.is_admin, scorer: !!user.is_scorer, orgAdminOf: user.orgAdminOf, participant: !!person },
     person,
     boardVisible: user.is_admin || s.board_visibility !== 'private',
@@ -43,7 +47,7 @@ module.exports = (ctx) => {
     let claimPerson = null, org = null, warning = null;
     if (code) {
       claimPerson = db.prepare('SELECT * FROM people WHERE claim_code=? AND user_id IS NULL').get(code) || null;
-      if (!claimPerson) org = db.prepare('SELECT * FROM orgs WHERE join_code=?').get(code) || null;
+      if (!claimPerson) org = db.prepare('SELECT * FROM orgs WHERE join_code=? AND archived_at IS NULL').get(code) || null;
       if (!claimPerson && !org) throw bad('That code was not recognised. Check it, or leave it blank to join later.');
     }
     const userId = tx(db, () => {
@@ -142,7 +146,7 @@ module.exports = (ctx) => {
     const person = req.user.person;
     if (!person) throw bad('Add yourself as a participant first');
     if (person.org_id) throw bad('You are already on a church roster. Ask the program admin to move you.');
-    const org = db.prepare('SELECT * FROM orgs WHERE join_code=?').get(code);
+    const org = db.prepare('SELECT * FROM orgs WHERE join_code=? AND archived_at IS NULL').get(code);
     if (!org) throw bad('That join code was not recognised');
     const gate = billing.canAddPeople(db, org.id);
     if (!gate.ok) throw bad(gate.reason);

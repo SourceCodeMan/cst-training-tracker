@@ -1,7 +1,7 @@
 'use strict';
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startServer, signup, loginAdmin } = require('../helpers');
+const { startServer, signup, loginAdmin, scoreRun } = require('../helpers');
 
 let s, admin, pat, patId;
 before(async () => {
@@ -15,15 +15,15 @@ after(async () => { await s.close(); });
 const cell = async (key) => (await pat.get(`/api/people/${patId}`)).json.cells[key];
 
 test('range entry computes the final score: raw + 3s per procedural + points down', async () => {
-  const r = await admin.post('/api/admin/results', { person_id: patId, item_key: 'a2', raw_time: 40.5, procedurals: 2, points_down: 3, gun: 'Glock 48', sights: 'Dot' });
+  const r = await scoreRun(s, admin, { person_id: patId, item_key: 'a2', raw_time: 40.5, procedurals: 2, points_down: 3, gun: 'Glock 48', sights: 'Dot' });
   assert.equal(r.status, 201);
   assert.equal(r.json.result.value, 49.5); // 40.5 + 6 + 3
   assert.equal(r.json.result.gun, 'Glock 48');
 });
 
 test('participant sees their score; best of several attempts is shown', async () => {
-  await admin.post('/api/admin/results', { person_id: patId, item_key: 'a2', raw_time: 38 });
-  await admin.post('/api/admin/results', { person_id: patId, item_key: 'a2', raw_time: 60 });
+  await scoreRun(s, admin, { person_id: patId, item_key: 'a2', raw_time: 38 });
+  await scoreRun(s, admin, { person_id: patId, item_key: 'a2', raw_time: 60 });
   const c = await cell('a2');
   assert.equal(c.best.value, 38);
   assert.equal(c.attempts, 3);
@@ -33,8 +33,8 @@ test('participant sees their score; best of several attempts is shown', async ()
 
 test('saving the same client_id twice does not duplicate (offline queue retry)', async () => {
   const body = { person_id: patId, item_key: 'a3', raw_time: 55, client_id: 'abc-123' };
-  const a = await admin.post('/api/admin/results', body);
-  const b = await admin.post('/api/admin/results', body);
+  const a = await scoreRun(s, admin, body);
+  const b = await scoreRun(s, admin, body);
   assert.equal(a.status, 201);
   assert.equal(b.status, 200);
   assert.equal(b.json.duplicate, true);
@@ -42,22 +42,22 @@ test('saving the same client_id twice does not duplicate (offline queue retry)',
 });
 
 test('input validation', async () => {
-  const bad = (b) => admin.post('/api/admin/results', { person_id: patId, ...b });
+  const bad = (b) => scoreRun(s, admin, { person_id: patId, ...b });
   assert.equal((await bad({ item_key: 'a2', raw_time: -3 })).status, 400);
   assert.equal((await bad({ item_key: 'a2', raw_time: 99999 })).status, 400);
   assert.equal((await bad({ item_key: 'a2', raw_time: 30, procedurals: 1.5 })).status, 400);
   assert.equal((await bad({ item_key: 'a2' })).status, 400);
   assert.equal((await bad({ item_key: 'nope', raw_time: 30 })).status, 404);
   assert.equal((await bad({ item_key: 'ro_target', value: 101 })).status, 400);
-  assert.equal((await admin.post('/api/admin/results', { person_id: 99999, item_key: 'a2', raw_time: 30 })).status, 404);
+  assert.equal((await scoreRun(s, admin, { person_id: 99999, item_key: 'a2', raw_time: 30 })).status, 404);
 });
 
 test('pair scores: best is highest on-target then A-zone; thresholds colour the cell', async () => {
-  await admin.post('/api/admin/results', { person_id: patId, item_key: 'ro_target', value: 24, value2: 22 });
+  await scoreRun(s, admin, { person_id: patId, item_key: 'ro_target', value: 24, value2: 22 });
   assert.equal((await cell('ro_target')).status, null);
-  await admin.post('/api/admin/results', { person_id: patId, item_key: 'ro_target', value: 25, value2: 19 });
+  await scoreRun(s, admin, { person_id: patId, item_key: 'ro_target', value: 25, value2: 19 });
   assert.equal((await cell('ro_target')).status, 'pass');
-  await admin.post('/api/admin/results', { person_id: patId, item_key: 'ro_target', value: 25, value2: 25 });
+  await scoreRun(s, admin, { person_id: patId, item_key: 'ro_target', value: 25, value2: 25 });
   const c = await cell('ro_target');
   assert.equal(c.status, 'perfect');
   assert.deepEqual([c.best.value, c.best.value2], [25, 25]);
@@ -78,7 +78,7 @@ test('a participant sets their own goal and sees whether it is met', async () =>
 });
 
 test('explicit qualified flag overrides thresholds; edit and delete recompute the board', async () => {
-  const r = await admin.post('/api/admin/results', { person_id: patId, item_key: 'h3', raw_time: 70, qualified: true });
+  const r = await scoreRun(s, admin, { person_id: patId, item_key: 'h3', raw_time: 70, qualified: true });
   assert.equal((await cell('h3')).status, 'pass');
   await admin.patch(`/api/admin/results/${r.json.result.id}`, { raw_time: 65, procedurals: 1 });
   assert.equal((await cell('h3')).best.value, 68);
@@ -90,7 +90,7 @@ test('board sorts by a course, best first, blanks last, and exports CSV', async 
   const other = await signup(s.base, 'Quick Draw', 'quick@example.com');
   const oid = (await other.get('/api/auth/me')).json.user.person.id;
   await signup(s.base, 'No Scores', 'none@example.com');
-  await admin.post('/api/admin/results', { person_id: oid, item_key: 'a2', raw_time: 30 });
+  await scoreRun(s, admin, { person_id: oid, item_key: 'a2', raw_time: 30 });
   const asc = (await admin.get('/api/board?sort=a2&dir=asc')).json.rows.map((r) => r.name);
   assert.deepEqual(asc.slice(0, 2), ['Quick Draw', 'Pat Shooter']);
   assert.equal(asc[asc.length - 1], 'No Scores');
@@ -108,8 +108,8 @@ test('church goal: summary counts people meeting it', async () => {
   const m1 = await signup(s.base, 'Fast One', 'f1@example.com', { code });
   const m2 = await signup(s.base, 'Slow One', 'f2@example.com', { code });
   const id1 = (await m1.get('/api/auth/me')).json.user.person.id, id2 = (await m2.get('/api/auth/me')).json.user.person.id;
-  await admin.post('/api/admin/results', { person_id: id1, item_key: 'a2', raw_time: 40 });
-  await admin.post('/api/admin/results', { person_id: id2, item_key: 'a2', raw_time: 60 });
+  await scoreRun(s, admin, { person_id: id1, item_key: 'a2', raw_time: 40 });
+  await scoreRun(s, admin, { person_id: id2, item_key: 'a2', raw_time: 60 });
   await admin.put(`/api/orgs/${org}/goals/a2`, { value: 50 });
   const b = (await admin.get(`/api/board?org=${org}`)).json;
   assert.equal(b.summary.a2.meetingGoal, 1);

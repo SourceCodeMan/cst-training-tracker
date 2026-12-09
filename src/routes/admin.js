@@ -3,13 +3,15 @@ const express = require('express');
 const { requireAdmin, requireScorer, sha } = require('../auth');
 const { bad, notFound, str, toId, optNum, audit, getSettings, scoringCfg, EMAIL_RE, randomCode, ApiError } = require('../http');
 const { normalizeResultInput } = require('../scoring');
-const { tx } = require('../db');
+const { tx, RETENTION_YEARS } = require('../db');
+const { occursOn, localDate, inSeason, NOT_IN_SEASON } = require('./classes').helpers;
 const billing = require('../billing');
 const { normDate } = require('../practiscore');
 const { permitInfo } = require('../boardData');
 
 module.exports = (ctx) => {
   const { db } = ctx;
+  const now = () => (ctx.now ? ctx.now() : new Date());
   const r = express.Router();
   // Range officers (scorers) get the range-day endpoints; everything else is admin-only.
   const SCORER_ROUTES = [['POST', /^\/results$/], ['GET', /^\/results$/], ['PATCH', /^\/results\/\d+$/], ['DELETE', /^\/results\/\d+$/],
@@ -17,7 +19,7 @@ module.exports = (ctx) => {
   r.use((req, res, next) => (SCORER_ROUTES.some(([m, re]) => m === req.method && re.test(req.path)) ? requireScorer : requireAdmin)(req, res, next));
   const ownOrAdmin = (req, row) => { if (!req.user.is_admin && row.recorded_by !== req.user.id) throw new ApiError(403, 'Range officers can only change runs they entered'); };
 
-  r.get('/orgs-list', (_req, res) => res.json({ orgs: db.prepare('SELECT id,name FROM orgs ORDER BY name').all() }));
+  r.get('/orgs-list', (req, res) => res.json({ orgs: db.prepare(`SELECT id,name,archived_at FROM orgs ${req.query.all ? '' : 'WHERE archived_at IS NULL'} ORDER BY name`).all() }));
 
   const item = (key) => db.prepare('SELECT * FROM items WHERE key=?').get(key) || (() => { throw notFound('Unknown course'); })();
   const person = (id) => db.prepare('SELECT * FROM people WHERE id=?').get(id) || (() => { throw notFound('Person not found'); })();
@@ -36,11 +38,35 @@ module.exports = (ctx) => {
       const dup = db.prepare('SELECT id FROM results WHERE client_id=?').get(clientId);
       if (dup) return res.status(200).json({ result: resultView(dup.id), duplicate: true });
     }
-    const q = req.body.qualified === 1 || req.body.qualified === true ? 1 : req.body.qualified === 0 || req.body.qualified === false ? 0 : null;
     const at = req.body.recorded_at && /^\d{4}-\d{2}-\d{2}/.test(req.body.recorded_at) ? String(req.body.recorded_at).slice(0, 19).replace('T', ' ') : null;
-    const ins = db.prepare(`INSERT INTO results (person_id,item_key,value,value2,raw_time,procedurals,points_down,gun,sights,qualified,source,client_id,note,recorded_by,recorded_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,datetime('now')))`).run(p.id, it.key, data.value, data.value2, data.raw_time, data.procedurals, data.points_down,
-      str(req.body.gun, 100) || null, str(req.body.sights, 100) || null, q, 'range', clientId, str(req.body.note, 500) || null, req.user.id, at);
+    // Only people signed up for that evening's class can be scored. A walk-in can be signed up and checked in
+    // in the same step (walk_in + class_id), which is what Range Entry does when the officer confirms it.
+    const day = at ? at.slice(0, 10) : localDate(now());
+    const classId = req.body.class_id ? toId(req.body.class_id) : null;
+    const att = classId
+      ? db.prepare('SELECT class_id,checked_in_at FROM class_attendance WHERE class_id=? AND on_date=? AND person_id=?').get(classId, day, p.id)
+      : db.prepare('SELECT class_id,checked_in_at FROM class_attendance WHERE on_date=? AND person_id=? ORDER BY checked_in_at IS NULL, signed_up_at LIMIT 1').get(day, p.id);
+    let useClass = att ? att.class_id : null;
+    if (!att) {
+      const todays = db.prepare('SELECT c.*,o.name AS org_name FROM classes c JOIN orgs o ON o.id=c.org_id WHERE c.active=1 AND o.archived_at IS NULL').all()
+        .filter((c) => occursOn(c, day)).map((c) => ({ id: c.id, org_id: c.org_id, title: c.title, org_name: c.org_name, start_time: c.start_time, end_time: c.end_time }));
+      // walk_in without a class (a run queued on a tablet that was offline): their church's class tonight, else the first one.
+      const walkIn = !req.body.walk_in ? null : classId ? todays.find((c) => c.id === classId)
+        : (todays.find((c) => c.org_id === p.org_id) || todays[0]);
+      if (!walkIn) {
+        if (!todays.length) throw new ApiError(409, "There is no class today, so runs can't be recorded. A church leader can add one under Church > Classes.", { code: 'no_class', classes: [] });
+        throw new ApiError(409, `${p.name} is not signed up for tonight's class. Sign them up first.`, { code: 'needs_signup', classes: todays });
+      }
+      if (!inSeason(db, p.id)) throw new ApiError(403, NOT_IN_SEASON);
+      useClass = walkIn.id;
+    }
+    const checkIn = db.prepare(`INSERT INTO class_attendance (class_id,on_date,person_id,checked_in_at,checked_in_by) VALUES (?,?,?,strftime('%Y-%m-%dT%H:%M:%f','now'),?)
+      ON CONFLICT(class_id,on_date,person_id) DO UPDATE SET checked_in_at=COALESCE(checked_in_at,excluded.checked_in_at),checked_in_by=COALESCE(checked_in_by,excluded.checked_in_by)`);
+    if (!att || !att.checked_in_at) checkIn.run(useClass, day, p.id, req.user.id); // shooting means they are here
+    const q = req.body.qualified === 1 || req.body.qualified === true ? 1 : req.body.qualified === 0 || req.body.qualified === false ? 0 : null;
+    const ins = db.prepare(`INSERT INTO results (person_id,item_key,value,value2,raw_time,procedurals,points_down,gun,sights,qualified,source,client_id,note,recorded_by,recorded_at,class_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,datetime('now')),?)`).run(p.id, it.key, data.value, data.value2, data.raw_time, data.procedurals, data.points_down,
+      str(req.body.gun, 100) || null, str(req.body.sights, 100) || null, q, 'range', clientId, str(req.body.note, 500) || null, req.user.id, at, useClass);
     res.status(201).json({ result: resultView(Number(ins.lastInsertRowid)) });
   });
 
@@ -81,10 +107,10 @@ module.exports = (ctx) => {
   r.get('/people', (req, res) => {
     const q = `%${str(req.query.q, 60).toLowerCase()}%`;
     const org = req.query.org ? toId(req.query.org) : null;
-    const rows = db.prepare(`SELECT p.id,p.name,p.email,p.cwp_exp,p.org_id,o.name AS org_name,p.user_id IS NOT NULL AS has_account,p.active,
+    const rows = db.prepare(`SELECT p.id,p.name,p.email,p.cwp_exp,p.org_id,o.name AS org_name,p.user_id IS NOT NULL AS has_account,p.active,p.archived_at,
         (SELECT gun||'|'||COALESCE(sights,'') FROM results WHERE person_id=p.id AND gun IS NOT NULL ORDER BY id DESC LIMIT 1) AS last_gun
       FROM people p LEFT JOIN orgs o ON o.id=p.org_id
-      WHERE (lower(p.name) LIKE ? OR lower(COALESCE(p.email,'')) LIKE ?) ${org ? 'AND p.org_id=?' : ''} ${req.query.all ? '' : 'AND p.active=1'}
+      WHERE (lower(p.name) LIKE ? OR lower(COALESCE(p.email,'')) LIKE ?) ${org ? 'AND p.org_id=?' : ''} ${req.query.all ? '' : 'AND p.active=1 AND o.archived_at IS NULL'}
       ORDER BY p.name LIMIT 500`).all(q, q, ...(org ? [org] : []));
     let out = rows.map((p) => { const [gun, sights] = (p.last_gun || '|').split('|'); const { last_gun, ...rest } = p; return { ...rest, cwp_status: permitInfo(db, p.cwp_exp), has_account: !!p.has_account, gun: gun || '', sights: sights || '' }; });
     if (req.query.permits) out = out.filter((p) => ['expired', 'expiring'].includes(p.cwp_status));
@@ -94,7 +120,7 @@ module.exports = (ctx) => {
   r.post('/people', (req, res) => {
     const name = str(req.body.name, 100); if (!name) throw bad('Name is required');
     const orgId = req.body.org_id ? toId(req.body.org_id) : null;
-    if (orgId && !db.prepare('SELECT 1 FROM orgs WHERE id=?').get(orgId)) throw bad('Unknown church');
+    if (orgId && !db.prepare('SELECT 1 FROM orgs WHERE id=? AND archived_at IS NULL').get(orgId)) throw bad('Unknown church');
     const email = str(req.body.email, 200).toLowerCase() || null; if (email && !EMAIL_RE.test(email)) throw bad('Invalid email');
     const rawCwp = str(req.body.cwp_exp, 20); const cwp = rawCwp ? normDate(rawCwp) : null; if (rawCwp && !cwp) throw bad('Date must look like 2029-07-15 or 7/15/2029');
     const gate = billing.canAddPeople(db, orgId); if (!gate.ok) throw new ApiError(402, gate.reason);
@@ -109,7 +135,9 @@ module.exports = (ctx) => {
     if (orgId && !db.prepare('SELECT 1 FROM orgs WHERE id=?').get(orgId)) throw bad('Unknown church');
     if (orgId !== p.org_id) { const gate = billing.canAddPeople(db, orgId); if (!gate.ok) throw new ApiError(402, gate.reason); }
     const active = req.body.active === undefined ? p.active : (req.body.active ? 1 : 0);
-    db.prepare('UPDATE people SET org_id=?,active=? WHERE id=?').run(orgId, active, p.id);
+    // Archiving keeps everything for RETENTION_YEARS; making someone active again clears it.
+    const archivedAt = active ? null : (p.archived_at || new Date().toISOString().slice(0, 19).replace('T', ' '));
+    db.prepare('UPDATE people SET org_id=?,active=?,archived_at=? WHERE id=?').run(orgId, active, archivedAt, p.id);
     audit(db, req.user, 'person.update', p.id);
     res.json({ ok: true });
   });
@@ -122,6 +150,7 @@ module.exports = (ctx) => {
     tx(db, () => {
       db.prepare('UPDATE results SET person_id=? WHERE person_id=?').run(into.id, from.id);
       db.prepare('INSERT OR IGNORE INTO person_goals (person_id,item_key,value,value2,updated_by) SELECT ?,item_key,value,value2,updated_by FROM person_goals WHERE person_id=?').run(into.id, from.id);
+      db.prepare('INSERT OR IGNORE INTO class_attendance (class_id,on_date,person_id,signed_up_at,checked_in_at,checked_in_by) SELECT class_id,on_date,?,signed_up_at,checked_in_at,checked_in_by FROM class_attendance WHERE person_id=?').run(into.id, from.id);
       if (from.user_id) db.prepare('UPDATE people SET user_id=NULL WHERE id=?').run(from.id);
       if (from.user_id) db.prepare('UPDATE people SET user_id=? WHERE id=?').run(from.user_id, into.id);
       db.prepare('UPDATE people SET email=COALESCE(email,?),cwp_exp=COALESCE(cwp_exp,?),org_id=COALESCE(org_id,?) WHERE id=?').run(from.email, from.cwp_exp, from.org_id, into.id);
@@ -131,11 +160,19 @@ module.exports = (ctx) => {
     res.json({ ok: true });
   });
 
+  // "Delete" archives: the person drops off rosters, sign-up and boards, but their history is kept for
+  // RETENTION_YEARS. A record with no history at all (a typo, a duplicate) is removed straight away.
+  const hasHistory = (pid) => !!(db.prepare('SELECT 1 FROM results WHERE person_id=? LIMIT 1').get(pid) || db.prepare('SELECT 1 FROM class_attendance WHERE person_id=? LIMIT 1').get(pid));
   r.delete('/people/:id', (req, res) => {
     const p = person(toId(req.params.id));
-    db.prepare('DELETE FROM people WHERE id=?').run(p.id);
-    audit(db, req.user, 'person.delete', `${p.id} ${p.name}`);
-    res.json({ ok: true });
+    if (!hasHistory(p.id) && !p.user_id) {
+      db.prepare('DELETE FROM people WHERE id=?').run(p.id);
+      audit(db, req.user, 'person.delete', `${p.id} ${p.name}`);
+      return res.json({ ok: true, deleted: true });
+    }
+    db.prepare("UPDATE people SET active=0,archived_at=COALESCE(archived_at,datetime('now')) WHERE id=?").run(p.id);
+    audit(db, req.user, 'person.archive', `${p.id} ${p.name}`);
+    res.json({ ok: true, archived: true, keep_until_years: RETENTION_YEARS });
   });
 
   // ---- Churches ----------------------------------------------------------
@@ -145,14 +182,26 @@ module.exports = (ctx) => {
     audit(db, req.user, 'org.create', name);
     res.status(201).json({ id: Number(ins.lastInsertRowid) });
   });
+  // A church that stops attending is archived, not deleted: its people, scores and classes are kept for
+  // RETENTION_YEARS and it can be restored. A church with no people and no classes is removed straight away.
   r.delete('/orgs/:id', (req, res) => {
     const id = toId(req.params.id);
     const o = db.prepare('SELECT * FROM orgs WHERE id=?').get(id); if (!o) throw notFound();
-    tx(db, () => {
-      db.prepare('UPDATE people SET org_id=NULL WHERE org_id=?').run(id); // keep people and scores
+    const used = db.prepare('SELECT 1 FROM people WHERE org_id=? LIMIT 1').get(id) || db.prepare('SELECT 1 FROM classes WHERE org_id=? LIMIT 1').get(id);
+    if (!used) {
       db.prepare('DELETE FROM orgs WHERE id=?').run(id);
       audit(db, req.user, 'org.delete', o.name);
-    });
+      return res.json({ ok: true, deleted: true });
+    }
+    db.prepare("UPDATE orgs SET archived_at=COALESCE(archived_at,datetime('now')) WHERE id=?").run(id);
+    audit(db, req.user, 'org.archive', o.name);
+    res.json({ ok: true, archived: true, keep_until_years: RETENTION_YEARS });
+  });
+  r.post('/orgs/:id/restore', (req, res) => {
+    const id = toId(req.params.id);
+    const o = db.prepare('SELECT * FROM orgs WHERE id=?').get(id); if (!o) throw notFound();
+    db.prepare('UPDATE orgs SET archived_at=NULL WHERE id=?').run(id);
+    audit(db, req.user, 'org.restore', o.name);
     res.json({ ok: true });
   });
 
@@ -168,6 +217,7 @@ module.exports = (ctx) => {
     const u = db.prepare('SELECT * FROM users WHERE id=?').get(id); if (!u) throw notFound();
     if (req.body.is_admin !== undefined) {
       const makeAdmin = req.body.is_admin ? 1 : 0;
+      if (!makeAdmin && id === req.user.id) throw bad('You can\u2019t remove your own program admin role. Another program admin can.');
       if (!makeAdmin && u.is_admin && db.prepare('SELECT COUNT(*) c FROM users WHERE is_admin=1').get().c <= 1) throw bad('There must be at least one admin');
       db.prepare('UPDATE users SET is_admin=? WHERE id=?').run(makeAdmin, id);
       audit(db, req.user, 'user.admin', `${u.email}=${makeAdmin}`);

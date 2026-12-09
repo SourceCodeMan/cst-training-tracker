@@ -3,7 +3,7 @@
 // Run: npm run test:uat   (writes test-results/uat-report.html with a screenshot for every step)
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startE2E, tabletPage, signIn, TABLET_PORTRAIT } = require('./helpers');
+const { startE2E, tabletPage, signIn, TABLET_PORTRAIT, openRange, saveRun } = require('./helpers');
 const { client } = require('../helpers');
 const { journey } = require('./journey-kit');
 
@@ -47,7 +47,7 @@ journey(test, 'Range officer runs a range day', 'Volunteer range officer (not an
     await ro.getByLabel('Raw time in seconds').fill(raw);
     for (let i = 0; i < procs; i++) await ro.getByRole('button', { name: '# Procedurals plus' }).tap();
     if (who === 'Casey') await step(ro, 'Casey’s A2 run: raw 47.10 with one procedural, so the final shows 50.10.');
-    await ro.getByRole('button', { name: 'Save score' }).tap();
+    await saveRun(ro); // not signed up yet: Robin signs them up at the door
     await ro.getByText(/^Saved /).first().waitFor();
   }
   await step(ro, 'Both runs are in the session log, newest first.');
@@ -132,11 +132,13 @@ journey(test, 'Range tablet keeps working with no signal', 'Range officer when t
   await page.getByRole('heading', { name: 'Log a run' }).waitFor();
   await step(page, 'With no connection at all, the app still opens from the tablet and says it is offline.');
 
+  const change = page.getByRole('button', { name: 'Change shooter' }); // the next shooter may be auto-selected
+  if (await change.count()) await change.tap();
   await page.getByLabel('Find shooter').fill('blake');
   await page.locator('.picklist button', { hasText: 'Blake Rivera' }).tap();
   await page.getByRole('button', { name: 'H3', exact: true }).tap();
   await page.getByLabel('Raw time in seconds').fill('66.6');
-  await page.getByRole('button', { name: 'Save score' }).tap();
+  await saveRun(page);
   await page.getByText('1 entry waiting to sync').waitFor();
   await step(page, 'A run logged offline waits on the tablet.');
 

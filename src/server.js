@@ -10,6 +10,7 @@ const { openDb } = require('./db');
 const { createApp } = require('./app');
 const { ensureAdmin } = require('./bootstrap');
 const { purgeExpired } = require('./auth');
+const { purgeArchived } = require('./retention');
 
 const dataDir = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 fs.mkdirSync(dataDir, { recursive: true });
@@ -17,9 +18,10 @@ const db = openDb(path.join(dataDir, 'cst.db'));
 ensureAdmin(db, process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD);
 
 purgeExpired(db);
-setInterval(() => purgeExpired(db), 60 * 60 * 1000).unref();
+purgeArchived(db);
+setInterval(() => { purgeExpired(db); purgeArchived(db); }, 60 * 60 * 1000).unref();
 
 const port = Number(process.env.PORT) || 3000;
 createApp({ db, secureCookies: process.env.COOKIE_SECURE === '1' }).listen(port, () => {
-  console.log(`CST tracker listening on http://localhost:${port}`);
+  console.log(`Safety Team Training listening on http://localhost:${port}`);
 });

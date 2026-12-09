@@ -1,9 +1,11 @@
 import { h, clear, toast, modal } from './util.js';
 import * as A from './api.js';
 
-export const state = { me: null, programName: 'CST Training Tracker', publicBoard: false };
+export const state = { me: null, programName: 'Safety Team Training Program', publicBoard: false };
 
 const views = {
+  home: () => import('./views/marketing.js').then((m) => m.homePage),
+  pricing: () => import('./views/marketing.js').then((m) => m.pricingPage),
   login: () => import('./views/auth.js').then((m) => m.login),
   signup: () => import('./views/auth.js').then((m) => m.signup),
   me: () => import('./views/person.js').then((m) => m.myScores),
@@ -35,7 +37,7 @@ export const navigate = (hash) => { if (location.hash === hash) render(); else l
 
 function defaultRoute() {
   const me = state.me;
-  if (!me) return state.publicBoard ? 'board' : 'login';
+  if (!me) return 'home';
   if (me.roles.participant) return 'me';
   if (me.roles.orgAdminOf.length) return 'church/' + me.roles.orgAdminOf[0].id;
   if (me.roles.admin || me.roles.scorer) return 'range';
@@ -45,8 +47,8 @@ function defaultRoute() {
 function navItems() {
   const me = state.me, items = [];
   if (!me) {
-    items.push(['login', 'Sign in'], ['signup', 'Create account']);
-    if (state.publicBoard) items.unshift(['board', 'Team Board']);
+    items.push(['home', 'Home'], ['pricing', 'Pricing'], ['login', 'Sign in'], ['signup', 'Create account']);
+    if (state.publicBoard) items.splice(2, 0, ['board', 'Team Board']);
     return items;
   }
   if (me.roles.participant) items.push(['me', 'My Scores']);
@@ -99,7 +101,7 @@ function shell(route) {
   const cur = items.find(([r]) => r.split('/')[0] === head);
   const me = state.me;
   const bar = h('header', { class: 'topbar noprint' },
-    h('a', { class: 'brand', href: '#/' }, '🎯 ', h('span', null, state.programName)),
+    h('a', { class: 'brand', href: '#/' }, me && me.brand ? h('img', { class: 'church-logo', src: me.brand.logo_url, alt: me.brand.name + ' logo' }) : '🎯 ', h('span', null, state.programName)),
     h('nav', { class: 'tabs', 'aria-label': 'Main' }, items.map(([r, label]) => h('a', { href: '#/' + r, 'aria-current': cur && cur[0] === r ? 'page' : null }, label))),
     me && h('div', { class: 'userbox' },
       h('button', { class: 'btn light small', onclick: accountDialog }, me.name.split(' ')[0]),
@@ -125,7 +127,7 @@ export async function render() {
   const parts = (location.hash.replace(/^#\/?/, '') || defaultRoute()).split('/');
   if (!location.hash) { history.replaceState(null, '', '#/' + parts.join('/')); }
   const name = parts[0], params = parts.slice(1);
-  const needsAuth = !['login', 'signup', 'reset'].includes(name) && !(['board', 'kiosk'].includes(name) && state.publicBoard);
+  const needsAuth = !['home', 'pricing', 'login', 'signup', 'reset'].includes(name) && !(['board', 'kiosk'].includes(name) && state.publicBoard);
   if (needsAuth && !state.me) { location.hash = '#/login'; return; }
   if (!views[name]) { location.hash = '#/' + defaultRoute(); return; }
   const main = shell(parts.join('/'));
