@@ -178,7 +178,7 @@ module.exports = (ctx) => {
   // ---- Churches ----------------------------------------------------------
   r.post('/orgs', (req, res) => {
     const name = str(req.body.name, 100); if (!name) throw bad('Name is required');
-    const ins = db.prepare('INSERT INTO orgs (name,join_code) VALUES (?,?)').run(name, randomCode(6));
+    const ins = db.prepare('INSERT INTO orgs (name,join_code,instructor_code) VALUES (?,?,?)').run(name, randomCode(6), 'I' + randomCode(6));
     audit(db, req.user, 'org.create', name);
     res.status(201).json({ id: Number(ins.lastInsertRowid) });
   });

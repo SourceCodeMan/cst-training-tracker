@@ -39,13 +39,16 @@ module.exports = (ctx) => {
     if (!ctx.signupLimiter.check(req.ip)) return res.status(429).json({ error: 'Too many sign-ups from this network. Try again later.' });
     const name = str(req.body.name, 100), email = str(req.body.email, 200).toLowerCase(), password = String(req.body.password || '');
     const code = str(req.body.code, 20).toUpperCase().replace(/\s+/g, '');
+    const role = ['leader', 'instructor'].includes(req.body.role) ? req.body.role : 'shooter';
     if (!name) throw bad('Please enter your name');
     if (!EMAIL_RE.test(email)) throw bad('Please enter a valid email');
     if (password.length < 8) throw bad('Password must be at least 8 characters');
     if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email)) throw bad('An account with that email already exists. Try signing in.');
 
-    let claimPerson = null, org = null, warning = null;
-    if (code) {
+    let claimPerson = null, org = null, warning = null, newOrgName = null, teachOrg = null;
+    if (role === 'leader') newOrgName = checkNewOrgName(req.body.org_name);
+    if (role === 'instructor') teachOrg = findInstructorOrg(req.body.instructor_code);
+    if (role === 'shooter' && code) {
       claimPerson = db.prepare('SELECT * FROM people WHERE claim_code=? AND user_id IS NULL').get(code) || null;
       if (!claimPerson) org = db.prepare('SELECT * FROM orgs WHERE join_code=? AND archived_at IS NULL').get(code) || null;
       if (!claimPerson && !org) throw bad('That code was not recognised. Check it, or leave it blank to join later.');
@@ -55,6 +58,11 @@ module.exports = (ctx) => {
       const id = Number(u.lastInsertRowid);
       if (claimPerson) {
         db.prepare('UPDATE people SET user_id=?, email=COALESCE(email,?) WHERE id=?').run(id, email, claimPerson.id);
+      } else if (newOrgName) {
+        const orgId = createOrgFor(id, newOrgName);
+        db.prepare('INSERT INTO people (user_id,org_id,name,email,claim_code) VALUES (?,?,?,?,?)').run(id, orgId, name, email, randomCode(8));
+      } else if (teachOrg) {
+        makeInstructor(id, teachOrg);
       } else {
         let orgId = null;
         if (org) {
@@ -138,6 +146,51 @@ module.exports = (ctx) => {
     });
     setCookie(res, createSession(db, row.user_id), ctx.secureCookies);
     res.json({ ok: true, ...loadMe(db, row.user_id) });
+  });
+
+  /** A church or team name for a new leader: required, and not one that already exists. */
+  function checkNewOrgName(raw) {
+    const n = str(raw, 100);
+    if (!n) throw bad('Enter the name of your church or team');
+    if (db.prepare('SELECT 1 FROM orgs WHERE lower(name)=lower(?) AND archived_at IS NULL').get(n)) {
+      throw bad(`${n} is already set up here. Ask one of its leaders to add you as a church admin, or sign up as a shooter with its join code.`);
+    }
+    return n;
+  }
+  function createOrgFor(userId, orgName) {
+    const ins = db.prepare('INSERT INTO orgs (name,join_code,instructor_code) VALUES (?,?,?)').run(orgName, randomCode(6), 'I' + randomCode(6));
+    const orgId = Number(ins.lastInsertRowid);
+    db.prepare('INSERT INTO org_admins (user_id,org_id) VALUES (?,?)').run(userId, orgId);
+    audit(db, { id: userId }, 'org.self_create', orgName);
+    return orgId;
+  }
+  function findInstructorOrg(raw) {
+    const c = str(raw, 20).toUpperCase().replace(/\s+/g, '');
+    if (!c) throw bad('Enter the instructor code from your church or team leader');
+    const o = db.prepare('SELECT * FROM orgs WHERE instructor_code=? AND archived_at IS NULL').get(c);
+    if (!o) throw bad('That instructor code was not recognised. Ask your church or team leader for it (it is on their Church settings page).');
+    return o;
+  }
+  function makeInstructor(userId, o) {
+    db.prepare('UPDATE users SET is_scorer=1 WHERE id=?').run(userId);
+    audit(db, { id: userId }, 'instructor.self', o.name);
+  }
+
+  // A signed-in user starts their own church or team and becomes its leader.
+  r.post('/start-org', requireUser, (req, res) => {
+    const n = checkNewOrgName(req.body.name);
+    const orgId = tx(db, () => {
+      const id = createOrgFor(req.user.id, n);
+      const person = req.user.person;
+      if (person && !person.org_id) db.prepare('UPDATE people SET org_id=? WHERE id=?').run(id, person.id);
+      return id;
+    });
+    res.status(201).json({ ok: true, org_id: orgId, ...loadMe(db, req.user.id) });
+  });
+  // A signed-in user becomes an instructor (range officer) with a church's instructor code.
+  r.post('/instructor', requireUser, (req, res) => {
+    makeInstructor(req.user.id, findInstructorOrg(req.body.code));
+    res.json({ ok: true, ...loadMe(db, req.user.id) });
   });
 
   // A participant who signed up without a code can join a church later.

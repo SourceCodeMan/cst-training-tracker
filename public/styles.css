@@ -157,6 +157,11 @@ body.kiosk table.board { font-size: 1.15rem; }
 .mk-hero.art .btn { background: var(--mint); border-color: var(--mint); color: var(--navy); }
 .mk-hero.art .btn.secondary { background: transparent; color: #fff; border-color: rgba(255,255,255,.55); }
 @media (max-width: 700px) { .mk-hero.art { background-image: none; padding: 2rem 1.3rem; } }
+.role-pick { border: 0; padding: 0; margin: 0 0 1rem; display: grid; gap: .5rem; }
+.role-pick legend { font-weight: 600; font-size: .9rem; margin-bottom: .4rem; }
+.role-opt { display: flex; gap: .7rem; align-items: center; border: 1px solid var(--line); border-radius: var(--radius); padding: .6rem .8rem; min-height: var(--tap); cursor: pointer; background: #fff; }
+.role-opt:has(input:checked) { border: 2px solid var(--teal); background: #EEF9F6; }
+.role-opt > span { display: flex; flex-direction: column; }
 .app-mark { width: 36px; height: 36px; display: block; }
 .mk-hero h1 { font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.08; margin: .2rem 0 1rem; max-width: 18ch; letter-spacing: -.01em; }
 .pricing-hero h1, .mk-hero[style*="center"] h1 { max-width: none; }

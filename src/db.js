@@ -183,6 +183,14 @@ const MIGRATIONS = [
   `
   CREATE TABLE stripe_events (id TEXT PRIMARY KEY, type TEXT NOT NULL, received_at TEXT NOT NULL DEFAULT (datetime('now')));
   `,
+  // v7: self-serve roles. A church's instructor code lets someone sign up as a range officer;
+  // it is separate from the join code that members use, and only leaders can see it.
+  `
+  ALTER TABLE orgs ADD COLUMN instructor_code TEXT;
+  UPDATE orgs SET instructor_code = 'I' || substr(hex(randomblob(4)), 1, 6) WHERE instructor_code IS NULL;
+  CREATE TRIGGER orgs_instructor_code AFTER INSERT ON orgs WHEN NEW.instructor_code IS NULL
+  BEGIN UPDATE orgs SET instructor_code = 'I' || substr(hex(randomblob(4)), 1, 6) WHERE id = NEW.id; END;
+  `,
 ];
 const RETENTION_YEARS = 5;
 

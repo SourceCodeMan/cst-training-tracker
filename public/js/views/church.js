@@ -88,6 +88,7 @@ async function roster(area, org) {
 async function settings(area, org) {
   const d = await A.get('/orgs/' + org.id);
   const codeEl = h('strong', { style: 'font-size:1.6rem;letter-spacing:.15em' }, d.org.join_code);
+  const instrEl = h('strong', { style: 'font-size:1.6rem;letter-spacing:.15em' }, d.org.instructor_code || '');
   const adminEmail = h('input', { type: 'email', placeholder: 'Email of an existing account', 'aria-label': 'Admin email' });
   const err = h('div', { class: 'error', role: 'alert' });
   const nameIn = h('input', { value: org.name, 'aria-label': 'Church name' });
@@ -95,6 +96,8 @@ async function settings(area, org) {
   area.append(
     h('div', { class: 'card' }, h('h3', null, 'Join code'), h('p', { class: 'muted' }, 'Share this with your members. When they create an account and enter it, they land on your roster.'), h('div', { class: 'row' }, codeEl,
       h('button', { class: 'btn secondary', onclick: async () => { if (await confirmDialog('Make a new code? The old one stops working.', 'New code')) { const r = await A.post(`/orgs/${org.id}/rotate-code`); codeEl.textContent = r.join_code; toast('New code created'); } } }, 'New code'))),
+    h('div', { class: 'card', style: 'margin-top:1rem' }, h('h3', null, 'Instructor code'), h('p', { class: 'muted' }, 'Give this only to your instructors (range officers). When they create an account as an instructor and enter it, they can check people in and score runs on Range Entry. Keep it private, and make a new one if it gets out.'), h('div', { class: 'row' }, instrEl,
+      h('button', { class: 'btn secondary', 'aria-label': 'New instructor code', onclick: async () => { if (await confirmDialog('Make a new instructor code? The old one stops working. Instructors who already signed up keep their access.', 'New code')) { const r = await A.post(`/orgs/${org.id}/rotate-instructor-code`); instrEl.textContent = r.instructor_code; toast('New instructor code created'); } } }, 'New code'))),
     h('div', { class: 'card', style: 'margin-top:1rem' }, h('h3', null, 'Church name'), h('div', { class: 'row' }, h('div', { class: 'grow' }, nameIn), h('button', { class: 'btn', onclick: async () => { try { await A.patch('/orgs/' + org.id, { name: nameIn.value }); toast('Saved'); render(); } catch (e) { toast(e.message, true); } } }, 'Save'))),
     logoCard(org, d),
     h('div', { class: 'card', style: 'margin-top:1rem' }, h('h3', null, 'Church admins'),

@@ -107,7 +107,7 @@ module.exports = (ctx) => {
   // ---- Churches the caller can manage -----------------------------------
   const orgView = (o, withSecrets) => {
     const acct = billing.getAccount(db, 'org', o.id);
-    return { id: o.id, name: o.name, people: billing.seatUsage(db, o.id), join_code: withSecrets ? o.join_code : undefined, logo_url: logoUrl(o.id), archived_at: o.archived_at || null,
+    return { id: o.id, name: o.name, people: billing.seatUsage(db, o.id), join_code: withSecrets ? o.join_code : undefined, instructor_code: withSecrets ? o.instructor_code : undefined, logo_url: logoUrl(o.id), archived_at: o.archived_at || null,
       billing: { plan: acct.plan, plan_label: billing.PLANS[acct.plan]?.label || acct.plan, status: acct.status, seat_limit: acct.seat_limit ?? billing.PLANS[acct.plan]?.seatLimit ?? null,
         has_billing_account: !!acct.provider_customer_id, renews: acct.current_period_end || null } };
   };
@@ -164,6 +164,14 @@ module.exports = (ctx) => {
     const o = db.prepare('SELECT logo_updated FROM orgs WHERE id=?').get(orgId);
     return o && o.logo_updated ? `/api/orgs/${orgId}/logo?v=${o.logo_updated}` : null;
   }
+
+  r.post('/orgs/:id/rotate-instructor-code', requireUser, (req, res) => {
+    const id = toId(req.params.id); getOrg(id); mustOrgAdmin(req, id);
+    const code = 'I' + randomCode(6);
+    db.prepare('UPDATE orgs SET instructor_code=? WHERE id=?').run(code, id);
+    audit(db, req.user, 'org.rotate_instructor_code', id);
+    res.json({ instructor_code: code });
+  });
 
   r.post('/orgs/:id/rotate-code', requireUser, (req, res) => {
     const id = toId(req.params.id); getOrg(id); mustOrgAdmin(req, id);

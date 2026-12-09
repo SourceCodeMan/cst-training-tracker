@@ -66,9 +66,10 @@ function accountDialog() {
   const delPw = h('input', { type: 'password', placeholder: 'Your password', 'aria-label': 'Password to confirm deletion', style: 'flex:1' });
   const body = h('div', null,
     h('p', { class: 'muted' }, `${me.name} — ${me.email}`),
-    h('p', null, [me.roles.participant && h('span', { class: 'badge' }, 'Participant'), ' ', me.roles.orgAdminOf.length > 0 && h('span', { class: 'badge' }, 'Church admin'), ' ', me.roles.scorer && h('span', { class: 'badge' }, 'Range officer'), ' ', me.roles.admin && h('span', { class: 'badge' }, 'Admin')]),
+    h('p', null, [me.roles.participant && h('span', { class: 'badge' }, 'Participant'), ' ', me.roles.orgAdminOf.length > 0 && h('span', { class: 'badge' }, 'Church admin'), ' ', me.roles.scorer && h('span', { class: 'badge' }, 'Instructor (range officer)'), ' ', me.roles.admin && h('span', { class: 'badge' }, 'Admin')]),
     !me.roles.participant && h('button', { class: 'btn secondary', onclick: async () => { await A.post('/auth/participant'); await refreshMe(); toast('You now have a My Scores page'); document.querySelector('.modal-bg')?.remove(); navigate('#/me'); } }, 'Add me as a participant'),
     me.roles.participant && !me.person.org && h('div', { style: 'margin-top:1rem' }, h('h3', null, 'Join your church'), joinRow(() => document.querySelector('.modal-bg')?.remove())),
+    rolesCard(me),
     h('h3', { style: 'margin-top:1rem' }, 'Change password'),
     h('label', { class: 'field' }, h('span', null, 'Current password'), cur),
     h('label', { class: 'field' }, h('span', null, 'New password (8+ characters)'), nxt), err,
@@ -77,6 +78,24 @@ function accountDialog() {
       h('div', { class: 'row' }, delPw, h('button', { class: 'btn danger', onclick: async () => { try { await A.post('/auth/delete-account', { password: delPw.value }); localStorage.removeItem(ME_KEY); location.hash = '#/login'; location.reload(); } catch (e) { err.textContent = e.message; } } }, 'Delete'))));
   modal('Account', body, { actions: (close) => [h('button', { class: 'btn secondary', onclick: close }, 'Close'),
     h('button', { class: 'btn', onclick: async () => { err.textContent = ''; try { await A.post('/auth/password', { current: cur.value, next: nxt.value }); toast('Password changed'); close(); } catch (e) { err.textContent = e.message; } } }, 'Change password')] });
+}
+
+/** How roles work, and the self-serve ways to get one. */
+function rolesCard(me) {
+  const closeAnd = async (msg, hash) => { await refreshMe(); document.querySelector('.modal-bg')?.remove(); toast(msg); navigate(hash); };
+  const orgName = h('input', { placeholder: 'Church or team name', 'aria-label': 'New church or team name', style: 'flex:1' });
+  const icode = h('input', { placeholder: 'Instructor code', 'aria-label': 'Instructor code', autocapitalize: 'characters', style: 'flex:1' });
+  return h('details', { class: 'roles-help', style: 'margin-top:1rem' }, h('summary', { style: 'min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600' }, 'Roles: leader, instructor, shooter'),
+    h('ul', { class: 'small', style: 'margin:.3rem 0 .8rem;padding-left:1.1rem' },
+      h('li', null, h('strong', null, 'Church or team leader: '), 'start your own church or team below, or ask an existing leader to add you under their Church settings.'),
+      h('li', null, h('strong', null, 'Instructor (range officer): '), 'enter the instructor code your leader gives you.'),
+      h('li', null, h('strong', null, 'Shooter: '), 'join a church with its join code to appear on its roster.')),
+    h('div', { class: 'row' }, orgName, h('button', { class: 'btn secondary', onclick: async () => {
+      try { const r = await A.post('/auth/start-org', { name: orgName.value }); await closeAnd('Your church is set up. Share the join code with your members.', '#/church/' + r.org_id + '/settings'); } catch (e) { toast(e.message, true); }
+    } }, 'Start a church or team')),
+    !me.roles.scorer && !me.roles.admin && h('div', { class: 'row', style: 'margin-top:.5rem' }, icode, h('button', { class: 'btn secondary', onclick: async () => {
+      try { await A.post('/auth/instructor', { code: icode.value }); await closeAnd('You\u2019re an instructor. Range Entry is ready.', '#/range'); } catch (e) { toast(e.message, true); }
+    } }, 'Become an instructor')));
 }
 
 /** Code box + button that puts the signed-in participant on a church roster. */
