@@ -7,3 +7,4 @@ data-demo/
 shots/
 test-results/
 backups/
+*.bundle
