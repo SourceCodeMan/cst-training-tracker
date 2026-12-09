@@ -22,17 +22,42 @@ export function login(el) {
     h('p', { class: 'muted small' }, 'Forgot your password? Ask your church leader or the program admin for a reset link.')]));
 }
 
+const ROLES = [
+  ['shooter', 'Shooter', 'Track my own scores and goals.'],
+  ['leader', 'Church or team leader', 'Start a new church or team, invite members and run classes.'],
+  ['instructor', 'Instructor (range officer)', 'Check people in and score runs on Range Entry.'],
+];
 export function signup(el) {
+  let role = 'shooter';
+  const extra = h('div');
+  const help = (t) => h('span', { class: 'muted small', style: 'font-weight:400;margin-top:.25rem;display:block' }, t);
+  const drawExtra = () => {
+    extra.replaceChildren(
+      role === 'shooter' ? h('label', { class: 'field' }, h('span', null, 'Church join code or personal code (optional)'), h('input', { name: 'code', autocapitalize: 'characters', autocomplete: 'off', placeholder: 'e.g. K7F2QX' }),
+        help('Your church leader can give you this. Leave blank to join a church later.'))
+      : role === 'leader' ? h('label', { class: 'field' }, h('span', null, 'Name of your church or team'), h('input', { name: 'org_name', autocomplete: 'organization', required: true, placeholder: 'e.g. Grace Fellowship Safety Team' }),
+        help('This creates your church or team with you as its leader. You\u2019ll get a join code to share with your members. You are also added to its roster so you can track your own scores.'))
+      : h('label', { class: 'field' }, h('span', null, 'Instructor code'), h('input', { name: 'instructor_code', autocapitalize: 'characters', autocomplete: 'off', required: true, placeholder: 'e.g. I4F2A9' }),
+        help('Ask your church or team leader. It is on their Church settings page and is different from the members\u2019 join code.')));
+  };
+  const picker = h('fieldset', { class: 'role-pick' }, h('legend', null, 'I\u2019m signing up as'),
+    ROLES.map(([k, label, desc]) => h('label', { class: 'role-opt' },
+      h('input', { type: 'radio', name: 'role', value: k, checked: k === role, onchange: () => { role = k; drawExtra(); } }),
+      h('span', null, h('strong', null, label), h('span', { class: 'muted small' }, desc)))));
+  drawExtra();
   el.append(form('Create your account', [
+    picker,
     field('Your name', 'name', { autocomplete: 'name', required: true }),
     field('Email', 'email', { type: 'email', autocomplete: 'username', inputmode: 'email', required: true }),
     field('Password (8+ characters)', 'password', { type: 'password', autocomplete: 'new-password', required: true }),
-    h('label', { class: 'field' }, h('span', null, 'Church join code or personal code (optional)'), h('input', { name: 'code', autocapitalize: 'characters', autocomplete: 'off', placeholder: 'e.g. K7F2QX' }),
-      h('span', { class: 'muted small', style: 'font-weight:400;margin-top:.25rem' }, 'Your church admin can give you this. Leave blank to join a church later.'))], 'Create account',
+    extra], 'Create account',
   async (v) => {
     const r = await A.post('/auth/signup', v);
     await refreshMe();
-    navigate('#/');
+    const me = state.me;
+    if (v.role === 'leader' && me.roles.orgAdminOf.length) { navigate('#/church/' + me.roles.orgAdminOf[0].id + '/settings'); toast('Your church is set up. Share the join code with your members.'); }
+    else if (v.role === 'instructor') { navigate('#/range'); toast('You\u2019re an instructor. Range Entry is ready.'); }
+    else navigate('#/');
     if (r.warning) toast(r.warning, true);
   },
   h('p', { class: 'muted', style: 'margin-top:1rem' }, 'Already have an account? ', h('a', { href: '#/login' }, 'Sign in'), '.')));

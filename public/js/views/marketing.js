@@ -21,7 +21,7 @@ export function homePage(el) {
   // A function, not one element: the same node appended twice would just move to the second spot.
   const start = () => (signedIn() ? cta('Open the app', '#/' + (state.me.roles.participant ? 'me' : 'board')) : cta('Create a free account', '#/signup'));
   el.append(h('div', { class: 'mk' },
-    h('section', { class: 'mk-hero' },
+    h('section', { class: 'mk-hero art' },
       h('p', { class: 'mk-kicker' }, 'For church and business safety teams'),
       h('h1', null, 'Run range day without the clipboard.'),
       h('p', { class: 'mk-lead' }, 'Schedule classes, check shooters in, score every run on a tablet, and see everyone’s progress on one board. Built for the people who keep their congregation or workplace safe.'),
@@ -29,7 +29,7 @@ export function homePage(el) {
 
     h('section', null, h('h2', null, 'How it works'),
       h('ol', { class: 'mk-steps' },
-        step('Set up your team', 'Create your church or business, then invite people with a join code or import your roster from a spreadsheet. Each person gets their own login.'),
+        step('Set up your team', 'Create an account as a church or team leader, then invite people with a join code or import your roster from a spreadsheet. Each person gets their own login.'),
         step('Schedule classes', 'Put your range nights on the calendar, like every Tuesday from 6 to 8 PM. On class day, shooters tap “I’m coming”, and they check in when they arrive.'),
         step('Score on the line', 'The range officer works from a tablet: today’s class list in shooting order, big buttons for the course, raw time, procedurals and points down. The final score works itself out. No Wi-Fi? Scores are saved and sync later.'),
         step('Watch everyone improve', 'Each shooter sees their best times, history and goals. Leaders see the whole team: who has qualified, who is close, and whose permit expires soon. Match results from PractiScore import in a few clicks.'))),
