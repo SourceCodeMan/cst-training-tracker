@@ -32,7 +32,7 @@ async function renderPerson(el, id, { self }) {
     h('div', { class: 'row' },
       h('div', { class: 'grow' }, h('h1', { style: 'margin:0' }, p.name), h('div', { class: 'muted' }, p.org ? p.org.name : 'Independent', p.cwp_exp ? ` · SC CWP expires ${fmtDate(p.cwp_exp)} ` : ''),
         p.cwp_status === 'expired' && h('span', { class: 'badge warn' }, '⚠ SC CWP expired'), p.cwp_status === 'expiring' && h('span', { class: 'badge warn' }, '⚠ SC CWP expires soon, time to renew')),
-      h('div', { class: 'noprint' }, d.sessions.length > 1 ? sessionPicker({ ...d, canAll: true }, (v) => { currentSession = v; render(); }) : null),
+      h('div', { class: 'noprint' }, (d.sessions || []).length > 1 ? sessionPicker({ ...d, canAll: true }, (v) => { currentSession = v; render(); }) : null),
       h('button', { class: 'btn secondary noprint', onclick: () => editProfile(p, () => render()) }, 'Edit profile')));
 
   const cards = h('div', { class: 'cards', style: 'margin-top:1rem' }, d.items.map((it) => itemCard(it, d, id)));
@@ -47,7 +47,7 @@ async function renderPerson(el, id, { self }) {
     if (!sess.length) el.append(noSessionCard());
   }
   el.append(profile); if (cc) el.append(cc);
-  el.append(h('h2', null, `Training progress \u00B7 ${d.session === 'all' ? 'all sessions' : (d.sessions.find((x) => x.id === d.session) || {}).name || ''}`), h('p', { class: 'muted small' }, 'Set your own goal for any course. Your church may also set a church-wide goal.'), cards);
+  el.append(h('h2', null, `Training progress \u00B7 ${d.session === 'all' ? 'all sessions' : ((d.sessions || []).find((x) => x.id === d.session) || {}).name || ''}`), h('p', { class: 'muted small' }, 'Set your own goal for any course. Your church may also set a church-wide goal.'), cards);
   // Native append() prints false as text, so add optional parts separately.
   if (!self) el.append(h('p', { style: 'margin-top:1rem' }, h('a', { href: isAdmin ? '#/admin/people' : '#/church' }, '← Back')));
 }
