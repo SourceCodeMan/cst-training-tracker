@@ -184,12 +184,15 @@ test('each role is kept out of pages that are not theirs', async () => {
   const cases = [
     ['shooter@example.test', 'admin', /Admins only/], ['shooter@example.test', 'range', /Range officers only/],
     ['independent@example.test', 'admin', /Admins only/], ['ro@example.test', 'admin', /Admins only/],
-    ['church@example.test', 'admin', /Admins only/],
+    ['church@example.test', 'admin', /Admins only/], ['instructor@example.test', 'admin', /Admins only/],
+    ['shooter@example.test', 'sessions', /Sessions are run by instructors/],
   ];
   for (const [email, hash, re] of cases) {
     const page = await tabletPage(e2e);
     await signIn(page, e2e, email);
     await page.goto(e2e.base + '/#/' + hash); await settle(page);
+    // A hash-only change re-renders on 'hashchange'; give the new page a moment to replace the old one.
+    await page.locator('main').getByText(re).first().waitFor({ timeout: 5000 }).catch(() => {});
     const text = await page.locator('main').innerText();
     results.push({ role: email, page: hash, control: '(page access)', outcome: re.test(text) ? 'pass' : 'fail', detail: re.test(text) ? 'blocked as expected' : 'NOT blocked: ' + text.slice(0, 80) });
     assert.match(text, re, `${email} on ${hash}`);
@@ -221,8 +224,14 @@ test('independent shooter: every button', async () => {
 
 test('church leader: every button', async () => {
   const { riverside, alex } = ids();
-  await sweep('Church leader', 'church@example.test', ['board', ...['scores', 'roster', 'classes', 'settings'].map((t) => `church/${riverside}/${t}`), `person/${alex}`]);
+  await sweep('Church leader', 'church@example.test', ['board', ...['scores', 'roster', 'sessions', 'settings'].map((t) => `church/${riverside}/${t}`), `person/${alex}`]);
   check('Church leader');
+});
+
+test('instructor: every button', async () => {
+  const sess = e2e.db.prepare("SELECT id FROM training_sessions WHERE owner_user_id=(SELECT id FROM users WHERE email='instructor@example.test')").get().id;
+  await sweep('Instructor', 'instructor@example.test', ['sessions', `sessions/${sess}`, 'board', 'range']);
+  check('Instructor');
 });
 
 test('range officer: every button', async () => {
@@ -232,13 +241,13 @@ test('range officer: every button', async () => {
 
 test('program admin: every button', async () => {
   const { riverside, alex } = ids();
-  await sweep('Program admin', 'admin@example.test', ['range', 'board', `person/${alex}`, `church/${riverside}/scores`, `church/${riverside}/classes`,
+  await sweep('Program admin', 'admin@example.test', ['range', 'board', `person/${alex}`, `church/${riverside}/scores`, `church/${riverside}/sessions`, 'sessions',
     ...['people', 'churches', 'users', 'courses', 'import', 'settings', 'billing', 'activity'].map((t) => `admin/${t}`), 'kiosk']);
   check('Program admin');
 });
 
 test('sign out works for every signed-in role', async () => {
-  for (const email of ['shooter@example.test', 'independent@example.test', 'church@example.test', 'ro@example.test', 'admin@example.test']) {
+  for (const email of ['shooter@example.test', 'independent@example.test', 'church@example.test', 'instructor@example.test', 'ro@example.test', 'admin@example.test']) {
     const page = await tabletPage(e2e);
     await signIn(page, e2e, email);
     await page.getByRole('button', { name: 'Sign out' }).click();

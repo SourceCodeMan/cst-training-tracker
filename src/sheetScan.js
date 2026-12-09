@@ -36,7 +36,7 @@ const SCHEMA = {
 };
 
 function prompt({ courses, roster }) {
-  return `This is a photo of a paper score sheet from one evening at a church safety team shooting range.
+  return `This is a photo of a paper score sheet from one evening at a shooting range training class (for example a business, church or agency safety team).
 Read every run on it into rows: one row per run (one time on one course by one shooter).
 
 How these sheets are filled in varies:

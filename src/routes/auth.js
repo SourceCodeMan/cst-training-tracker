@@ -76,7 +76,7 @@ module.exports = (ctx) => {
         let orgId = null;
         if (org) {
           const gate = billing.canAddPeople(db, org.id);
-          if (gate.ok) orgId = org.id; else warning = gate.reason + ' Your account was created without a church.';
+          if (gate.ok) orgId = org.id; else warning = gate.reason + ' Your account was created without an organization.';
         }
         db.prepare('INSERT INTO people (user_id,org_id,name,email,claim_code) VALUES (?,?,?,?,?)').run(id, orgId, name, email, randomCode(8));
       }
@@ -160,9 +160,9 @@ module.exports = (ctx) => {
   /** A church or team name for a new leader: required, and not one that already exists. */
   function checkNewOrgName(raw) {
     const n = str(raw, 100);
-    if (!n) throw bad('Enter the name of your church or team');
+    if (!n) throw bad('Enter the name of your organization');
     if (db.prepare('SELECT 1 FROM orgs WHERE lower(name)=lower(?) AND archived_at IS NULL').get(n)) {
-      throw bad(`${n} is already set up here. Ask one of its leaders to add you as a church admin, or sign up as a shooter with its join code.`);
+      throw bad(`${n} is already set up here. Ask one of its leaders to add you as an admin, or sign up as a shooter with its join code.`);
     }
     return n;
   }
@@ -201,7 +201,7 @@ module.exports = (ctx) => {
     const code = str(req.body.code, 20).toUpperCase().replace(/\s+/g, '');
     const person = req.user.person;
     if (!person) throw bad('Add yourself as a participant first');
-    if (person.org_id) throw bad('You are already on a church roster. Ask the program admin to move you.');
+    if (person.org_id) throw bad('You are already on an organization’s roster. Leave it from your profile first.');
     const org = db.prepare('SELECT * FROM orgs WHERE join_code=? AND archived_at IS NULL').get(code);
     if (!org) throw bad('That join code was not recognised');
     const gate = billing.canAddPeople(db, org.id);

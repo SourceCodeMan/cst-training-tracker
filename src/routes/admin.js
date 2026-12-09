@@ -71,7 +71,7 @@ module.exports = (ctx) => {
       // A class picked on the tablet that isn't in this person's session (e.g. a queued offline entry) falls back to their own class tonight.
       const walkIn = !req.body.walk_in ? null : (classId && todays.find((c) => c.id === classId)) || todays[0];
       if (!walkIn) {
-        if (!todays.length) throw new ApiError(409, `There is no class today in a session ${p.name} is in, so runs can't be recorded. The instructor sets classes under Sessions, and adds churches to the session.`, { code: 'no_class', classes: [] });
+        if (!todays.length) throw new ApiError(409, `There is no class today in a session ${p.name} is in, so runs can't be recorded. The instructor sets classes under Sessions, and adds organizations to the session.`, { code: 'no_class', classes: [] });
         throw new ApiError(409, `${p.name} is not signed up for tonight's class. Sign them up first.`, { code: 'needs_signup', classes: todays });
       }
       if (!inSeason(db, p.id)) throw new ApiError(403, NOT_IN_SEASON);
@@ -139,7 +139,7 @@ module.exports = (ctx) => {
   r.post('/people', (req, res) => {
     const name = str(req.body.name, 100); if (!name) throw bad('Name is required');
     const orgId = req.body.org_id ? toId(req.body.org_id) : null;
-    if (orgId && !db.prepare('SELECT 1 FROM orgs WHERE id=? AND archived_at IS NULL').get(orgId)) throw bad('Unknown church');
+    if (orgId && !db.prepare('SELECT 1 FROM orgs WHERE id=? AND archived_at IS NULL').get(orgId)) throw bad('Unknown organization');
     const email = str(req.body.email, 200).toLowerCase() || null; if (email && !EMAIL_RE.test(email)) throw bad('Invalid email');
     const rawCwp = str(req.body.cwp_exp, 20); const cwp = rawCwp ? normDate(rawCwp) : null; if (rawCwp && !cwp) throw bad('Date must look like 2029-07-15 or 7/15/2029');
     const gate = billing.canAddPeople(db, orgId); if (!gate.ok) throw new ApiError(402, gate.reason);
@@ -157,7 +157,7 @@ module.exports = (ctx) => {
   r.patch('/people/:id', (req, res) => {
     const p = person(toId(req.params.id));
     const orgId = req.body.org_id === undefined ? p.org_id : (req.body.org_id ? toId(req.body.org_id) : null);
-    if (orgId && !db.prepare('SELECT 1 FROM orgs WHERE id=?').get(orgId)) throw bad('Unknown church');
+    if (orgId && !db.prepare('SELECT 1 FROM orgs WHERE id=?').get(orgId)) throw bad('Unknown organization');
     if (orgId !== p.org_id) { const gate = billing.canAddPeople(db, orgId); if (!gate.ok) throw new ApiError(402, gate.reason); }
     const active = req.body.active === undefined ? p.active : (req.body.active ? 1 : 0);
     // Archiving keeps everything for RETENTION_YEARS; making someone active again clears it.
@@ -280,7 +280,7 @@ module.exports = (ctx) => {
   r.post('/users/:id/org-admin', (req, res) => {
     const id = toId(req.params.id), orgId = toId(req.body.org_id);
     if (!db.prepare('SELECT 1 FROM users WHERE id=?').get(id)) throw notFound('User not found');
-    if (!db.prepare('SELECT 1 FROM orgs WHERE id=?').get(orgId)) throw notFound('Church not found');
+    if (!db.prepare('SELECT 1 FROM orgs WHERE id=?').get(orgId)) throw notFound('Organization not found');
     if (req.body.remove) db.prepare('DELETE FROM org_admins WHERE org_id=? AND user_id=?').run(orgId, id);
     else db.prepare('INSERT OR IGNORE INTO org_admins (org_id,user_id) VALUES (?,?)').run(orgId, id);
     audit(db, req.user, req.body.remove ? 'org.remove_admin' : 'org.add_admin', `${id} ${orgId}`);

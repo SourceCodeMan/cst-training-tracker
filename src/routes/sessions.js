@@ -103,7 +103,7 @@ module.exports = (ctx) => {
   });
   r.post('/sessions/:id/orgs', requireUser, (req, res) => {
     const s = getSession(toId(req.params.id)); mustRun(req, s.id);
-    const o = db.prepare('SELECT id,name FROM orgs WHERE id=? AND archived_at IS NULL').get(toId(req.body.org_id)); if (!o) throw notFound('Church not found');
+    const o = db.prepare('SELECT id,name FROM orgs WHERE id=? AND archived_at IS NULL').get(toId(req.body.org_id)); if (!o) throw notFound('Organization not found');
     db.prepare('INSERT OR IGNORE INTO session_orgs (session_id,org_id) VALUES (?,?)').run(s.id, o.id);
     audit(db, req.user, 'session.add_org', `${s.id}:${o.id}`);
     res.status(201).json({ ok: true });
@@ -149,7 +149,7 @@ module.exports = (ctx) => {
     if (!s) throw bad('That session code was not recognised. Ask your instructor for it.');
     if (req.body.org_id) {
       const orgId = toId(req.body.org_id);
-      if (!isOrgAdmin(req.user, orgId)) throw forbidden('Only a leader of that church can enroll it');
+      if (!isOrgAdmin(req.user, orgId)) throw forbidden('Only a leader of that organization can enroll it');
       db.prepare('INSERT OR IGNORE INTO session_orgs (session_id,org_id) VALUES (?,?)').run(s.id, orgId);
       audit(db, req.user, 'session.enroll_org', `${s.id}:${orgId}`);
     } else {

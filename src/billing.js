@@ -29,11 +29,11 @@ function canAddPeople(db, orgId, n = 1) {
   if (orgId == null) return { ok: true };
   const acct = getAccount(db, 'org', orgId);
   if (['canceled', 'past_due'].includes(acct.status)) {
-    return { ok: false, reason: 'This church’s subscription is not active. Contact the program admin.' };
+    return { ok: false, reason: 'This organization’s subscription is not active. Contact the program admin.' };
   }
   const limit = acct.seat_limit ?? PLANS[acct.plan]?.seatLimit ?? null;
   if (limit != null && seatUsage(db, orgId) + n > limit) {
-    return { ok: false, reason: `This church has reached its plan limit of ${limit} people.` };
+    return { ok: false, reason: `This organization has reached its plan limit of ${limit} people.` };
   }
   return { ok: true };
 }

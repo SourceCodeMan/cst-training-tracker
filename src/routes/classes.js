@@ -67,7 +67,7 @@ module.exports = (ctx) => {
   const CLASS_SQL = `SELECT c.*,s.name AS session_name,s.archived_at AS session_archived,o.name AS org_name FROM classes c
     JOIN training_sessions s ON s.id=c.session_id LEFT JOIN orgs o ON o.id=c.org_id`;
   const getClass = (id) => db.prepare(`${CLASS_SQL} WHERE c.id=?`).get(id) || (() => { throw notFound('Class not found'); })();
-  const mustLead = (req, orgId) => { if (!isOrgAdmin(req.user, orgId)) throw forbidden('You are not an admin of this church'); };
+  const mustLead = (req, orgId) => { if (!isOrgAdmin(req.user, orgId)) throw forbidden('You are not an admin of this organization'); };
   const classesIn = (ids) => (ids.length ? db.prepare(`${CLASS_SQL} WHERE c.active=1 AND s.archived_at IS NULL AND c.session_id IN (${ids.map(() => '?').join(',')})`).all(...ids) : []);
   const attendees = (classId, ymd) => db.prepare(`SELECT a.person_id,a.signed_up_at,a.checked_in_at,p.name,p.org_id,o.name AS org_name
     FROM class_attendance a JOIN people p ON p.id=a.person_id LEFT JOIN orgs o ON o.id=p.org_id WHERE a.class_id=? AND a.on_date=? ORDER BY a.signed_up_at`).all(classId, ymd);
@@ -137,7 +137,7 @@ module.exports = (ctx) => {
     const pid = toId(req.body.person_id);
     if (!db.prepare('SELECT 1 FROM people WHERE id=?').get(pid)) throw notFound('Person not found');
     if (!req.body.undo && !inSeason(db, pid)) throw forbidden(NOT_IN_SEASON);
-    if (!req.body.undo && !realm.inSession(db, pid, c.session_id)) throw forbidden('They are not in this session. Their church (or they) must be added to it first.');
+    if (!req.body.undo && !realm.inSession(db, pid, c.session_id)) throw forbidden('They are not in this session. Their organization (or they) must be added to it first.');
     if (req.body.undo) {
       db.prepare('UPDATE class_attendance SET checked_in_at=NULL,checked_in_by=NULL WHERE class_id=? AND on_date=? AND person_id=?').run(c.id, today, pid);
     } else {

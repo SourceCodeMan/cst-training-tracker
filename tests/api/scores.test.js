@@ -98,7 +98,7 @@ test('board sorts by a course, best first, blanks last, and exports CSV', async 
   assert.equal(desc[0], 'Pat Shooter');
   assert.equal(desc[desc.length - 1], 'No Scores', 'blanks stay last when descending');
   const csv = await admin.get('/api/board.csv');
-  assert.match(csv.text, /^Name,Church,CWP exp,Range Orientation/);
+  assert.match(csv.text, /^Name,Organization,CWP exp,Range Orientation/);
   assert.match(csv.text, /Quick Draw,Independent,,.*30/);
 });
 

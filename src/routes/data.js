@@ -12,8 +12,8 @@ module.exports = (ctx) => {
   const r = express.Router();
 
   const getPerson = (id) => db.prepare('SELECT * FROM people WHERE id=?').get(id) || (() => { throw notFound('Person not found'); })();
-  const getOrg = (id) => db.prepare('SELECT * FROM orgs WHERE id=?').get(id) || (() => { throw notFound('Church not found'); })();
-  const mustOrgAdmin = (req, orgId) => { if (!req.user) throw new (require('../http').ApiError)(401, 'Please sign in'); if (!isOrgAdmin(req.user, orgId)) throw forbidden('You are not an admin of this church'); };
+  const getOrg = (id) => db.prepare('SELECT * FROM orgs WHERE id=?').get(id) || (() => { throw notFound('Organization not found'); })();
+  const mustOrgAdmin = (req, orgId) => { if (!req.user) throw new (require('../http').ApiError)(401, 'Please sign in'); if (!isOrgAdmin(req.user, orgId)) throw forbidden('You are not an admin of this organization'); };
 
   r.get('/items', requireUser, (_req, res) => res.json({ items: activeItems(db) }));
 
@@ -34,7 +34,7 @@ module.exports = (ctx) => {
     else if (req.query.session) { sessionId = toId(req.query.session); if (!pool.includes(sessionId)) throw forbidden('You are not part of that session'); }
     // The program admin starts on everything; everyone else on their newest session.
     else sessionId = req.user.is_admin && !orgId ? 'all' : sessions.length ? sessions[0].id : (mayAll ? 'all' : null);
-    if (orgId && !ownChurch && !req.user.is_admin && sessionId == null) throw forbidden('You do not share a session with this church');
+    if (orgId && !ownChurch && !req.user.is_admin && sessionId == null) throw forbidden('You do not share a session with this organization');
     const sort = str(req.query.sort, 30) || 'a2';
     const dir = req.query.dir === 'desc' ? 'desc' : 'asc';
     const data = sessionId == null ? { items: activeItems(db), rows: [], summary: null, orgGoals: {} } : loadBoard(db, { sessionId, orgId, sort, dir, viewer: req.user });
@@ -50,7 +50,7 @@ module.exports = (ctx) => {
 
   r.get('/board.csv', (req, res) => {
     const { data } = boardFor(req);
-    const head = ['Name', 'Church', 'CWP exp', ...data.items.map((i) => i.name)];
+    const head = ['Name', 'Organization', 'CWP exp', ...data.items.map((i) => i.name)];
     const fmt = (it, c) => (!c.best ? '' : it.kind === 'check' ? 'X' : it.kind === 'pair' ? (c.best.value2 != null ? `${c.best.value}/${c.best.value2}` : `${c.best.value}`) : c.best.value);
     const lines = [head.map(csvCell).join(',')];
     for (const row of data.rows) lines.push([row.name, row.org_name || 'Independent', row.cwp_exp || '', ...data.items.map((it) => fmt(it, row.cells[it.key]))].map(csvCell).join(','));
@@ -81,10 +81,10 @@ module.exports = (ctx) => {
     // leader adding them by email, so nobody can walk into a church's sessions uninvited. Program admins can set anyone's.
     let orgId = p.org_id;
     if (req.body.org_id !== undefined) {
-      if (!(req.user.is_admin || p.user_id === req.user.id)) throw forbidden('Only the shooter or a program admin can change their church');
+      if (!(req.user.is_admin || p.user_id === req.user.id)) throw forbidden('Only the shooter or a program admin can change their organization');
       orgId = req.body.org_id === null || req.body.org_id === '' ? null : getOrg(toId(req.body.org_id)).id;
-      if (orgId && orgId !== p.org_id && !req.user.is_admin) throw forbidden('To join a church, enter its join code, or ask its leader to add you by your email.');
-      if (orgId && orgId !== p.org_id && getOrg(orgId).archived_at) throw bad('That church is no longer active');
+      if (orgId && orgId !== p.org_id && !req.user.is_admin) throw forbidden('To join an organization, enter its join code, or ask its leader to add you by your email.');
+      if (orgId && orgId !== p.org_id && getOrg(orgId).archived_at) throw bad('That organization is no longer active');
       if (orgId && orgId !== p.org_id) { const gate = billing.canAddPeople(db, orgId); if (!gate.ok) throw bad(gate.reason); }
     }
     db.prepare('UPDATE people SET name=?,email=?,cwp_exp=?,org_id=? WHERE id=?').run(name, email, cwp, orgId, p.id);
@@ -221,7 +221,7 @@ module.exports = (ctx) => {
     if (email) {
       const existing = db.prepare('SELECT p.* FROM people p LEFT JOIN users u ON u.id=p.user_id WHERE lower(u.email)=? OR lower(p.email)=? ORDER BY p.user_id IS NULL LIMIT 1').get(email, email);
       if (existing && existing.org_id === id) throw bad(`${existing.name} is already on your roster`);
-      if (existing && existing.org_id != null) throw bad(`${existing.name} is on another church’s roster. They can switch churches from their profile, or that church can remove them.`);
+      if (existing && existing.org_id != null) throw bad(`${existing.name} is on another organization’s roster. They can leave it from their profile, or that organization can remove them.`);
       if (existing) {
         db.prepare('UPDATE people SET org_id=?, cwp_exp=COALESCE(?,cwp_exp) WHERE id=?').run(id, cwp, existing.id);
         audit(db, req.user, 'org.add_existing', `${id}:${existing.id}`);
@@ -257,7 +257,7 @@ module.exports = (ctx) => {
     const id = toId(req.params.id); getOrg(id); mustOrgAdmin(req, id);
     const uid = toId(req.params.uid);
     const n = db.prepare('SELECT COUNT(*) c FROM org_admins WHERE org_id=?').get(id).c;
-    if (n <= 1 && !req.user.is_admin) throw bad('A church needs at least one admin');
+    if (n <= 1 && !req.user.is_admin) throw bad('An organization needs at least one admin');
     db.prepare('DELETE FROM org_admins WHERE org_id=? AND user_id=?').run(id, uid);
     audit(db, req.user, 'org.remove_admin', `${uid} from ${id}`);
     res.json({ ok: true });
