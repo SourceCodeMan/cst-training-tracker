@@ -126,6 +126,18 @@ const MIGRATIONS = [
     at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   `,
+  // v2: range-officer role, password reset links.
+  `
+  ALTER TABLE users ADD COLUMN is_scorer INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE password_resets (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT
+  );
+  CREATE INDEX results_recorded ON results(recorded_at);
+  `,
 ];
 
 const DEFAULT_ITEMS = [
@@ -146,6 +158,7 @@ const DEFAULT_SETTINGS = {
   procedural_seconds: '3',
   points_down_seconds: '1',
   program_name: 'Church Safety Team Training Program',
+  cwp_warning_days: '60',
 };
 
 function openDb(file = ':memory:') {

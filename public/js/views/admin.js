@@ -1,10 +1,11 @@
 import { h, clear, toast, modal, confirmDialog, fmtDate, fmtTime, debounce } from '../util.js';
 import * as A from '../api.js';
-import { render } from '../main.js';
+import { render, state } from '../main.js';
 
 const TABS = [['people', 'People'], ['churches', 'Churches'], ['users', 'Users & roles'], ['courses', 'Courses'], ['import', 'Import'], ['settings', 'Settings'], ['billing', 'Billing'], ['activity', 'Activity & feedback']];
 
 export async function adminPage(el, params) {
+  if (!state.me.roles.admin) { el.append(h('div', { class: 'card' }, h('h1', null, 'Admin'), h('p', { class: 'error' }, 'Admins only. Ask the program admin if you need access.'))); return; }
   const tab = TABS.some(([k]) => k === params[0]) ? params[0] : 'people';
   el.append(h('h1', null, 'Admin'), h('div', { class: 'subtabs noprint' }, TABS.map(([k, label]) => h('a', { href: '#/admin/' + k, 'aria-current': tab === k ? 'page' : null }, label))));
   const area = h('div'); el.append(area);
@@ -18,15 +19,15 @@ const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toas
 // ---------------------------------------------------------------- People
 async function people(area) {
   const orgs = (await A.get('/orgs')).orgs;
-  let q = '', org = '';
+  let q = '', org = '', permits = false;
   const list = h('div');
   async function load() {
-    const d = await A.get(`/admin/people?q=${encodeURIComponent(q)}${org ? '&org=' + org : ''}&all=1`);
+    const d = await A.get(`/admin/people?q=${encodeURIComponent(q)}${org ? '&org=' + org : ''}&all=1${permits ? '&permits=1' : ''}`);
     clear(list).append(h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Church', 'Email', 'SC CWP', 'Account', ''].map((t) => h('th', null, t)))),
       h('tbody', null, d.people.map((p) => h('tr', { style: p.active ? '' : 'opacity:.5' },
         h('td', null, h('a', { href: '#/person/' + p.id }, p.name), !p.active && h('span', { class: 'badge' }, 'inactive')),
         h('td', null, h('select', { 'aria-label': `Church for ${p.name}`, style: 'min-height:44px', onchange: guard(async (e) => { await A.patch('/admin/people/' + p.id, { org_id: e.target.value || null }); toast('Moved'); }) }, h('option', { value: '' }, 'Independent'), orgs.map((o) => h('option', { value: o.id, selected: o.id === p.org_id }, o.name)))),
-        h('td', { class: 'muted' }, p.email || ''), h('td', null, fmtDate(p.cwp_exp)), h('td', null, p.has_account ? h('span', { class: 'badge ok' }, 'Yes') : ''),
+        h('td', { class: 'muted' }, p.email || ''), h('td', null, fmtDate(p.cwp_exp), ' ', p.cwp_status === 'expired' ? h('span', { class: 'badge warn' }, 'expired') : p.cwp_status === 'expiring' ? h('span', { class: 'badge warn' }, 'expires soon') : ''), h('td', null, p.has_account ? h('span', { class: 'badge ok' }, 'Yes') : ''),
         h('td', { class: 'right nowrap' }, h('button', { class: 'btn secondary small', onclick: () => mergeDialog(p, d.people) }, 'Merge'), ' ', h('button', { class: 'btn secondary small', onclick: () => linkDialog(p) }, 'Link account'), ' ',
           h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.patch('/admin/people/' + p.id, { active: !p.active }); load(); }) }, p.active ? 'Deactivate' : 'Activate'), ' ',
           h('button', { class: 'btn danger small', onclick: guard(async () => { if (await confirmDialog(`Permanently delete ${p.name} and all their scores?`)) { await A.del('/admin/people/' + p.id); toast('Deleted'); load(); } }) }, 'Delete'))))))),
@@ -35,7 +36,8 @@ async function people(area) {
   const name = h('input', { placeholder: 'Full name', 'aria-label': 'New person name' }), nOrg = h('select', { 'aria-label': 'New person church' }, h('option', { value: '' }, 'Independent'), orgs.map((o) => h('option', { value: o.id }, o.name)));
   area.append(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, name), h('div', { style: 'width:14rem' }, nOrg), h('button', { class: 'btn', onclick: guard(async () => { await A.post('/admin/people', { name: name.value, org_id: nOrg.value || null }); toast('Added'); name.value = ''; load(); }) }, 'Add person'))),
     h('div', { class: 'row', style: 'margin:1rem 0 .6rem' }, h('div', { class: 'grow' }, h('input', { type: 'search', placeholder: 'Search people', 'aria-label': 'Search people', oninput: debounce((e) => { q = e.target.value; load(); }, 200) })),
-      h('div', { style: 'width:14rem' }, h('select', { 'aria-label': 'Filter by church', onchange: (e) => { org = e.target.value; load(); } }, h('option', { value: '' }, 'All churches'), orgs.map((o) => h('option', { value: o.id }, o.name))))), list);
+      h('div', { style: 'width:14rem' }, h('select', { 'aria-label': 'Filter by church', onchange: (e) => { org = e.target.value; load(); } }, h('option', { value: '' }, 'All churches'), orgs.map((o) => h('option', { value: o.id }, o.name)))),
+      h('label', { class: 'row', style: 'gap:.4rem;min-height:48px' }, h('input', { type: 'checkbox', 'aria-label': 'Only expired or expiring permits', onchange: (e) => { permits = e.target.checked; load(); } }), 'Permits expired / expiring')), list);
   await load();
 }
 function mergeDialog(p, all) {
@@ -60,14 +62,27 @@ async function churches(area) {
 // ---------------------------------------------------------------- Users
 async function users(area) {
   const [{ users }, { orgs }] = await Promise.all([A.get('/admin/users'), A.get('/orgs')]);
-  area.append(h('p', { class: 'muted' }, 'A person can be a participant, a church admin for several churches, and a program admin all at once.'),
-    h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Email', 'Church admin of', 'Program admin', ''].map((t) => h('th', null, t)))),
+  const toggle = (u, field, label) => h('input', { type: 'checkbox', checked: u[field], 'aria-label': `${u.name} ${label}`, onchange: async (e) => {
+    try { await A.patch('/admin/users/' + u.id, { [field]: e.target.checked }); toast('Saved'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message, true); }
+  } });
+  area.append(h('p', { class: 'muted' }, 'A person can be a participant, a church admin for several churches, a range officer and a program admin all at once. Range officers can use Range Entry but nothing else in Admin.'),
+    h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Email', 'Church admin of', 'Range officer', 'Program admin', ''].map((t) => h('th', null, t)))),
       h('tbody', null, users.map((u) => {
         const sel = h('select', { 'aria-label': `Church for ${u.name}`, style: 'min-height:44px;width:12rem' }, orgs.map((o) => h('option', { value: o.id }, o.name)));
         return h('tr', null, h('td', null, u.name), h('td', { class: 'muted' }, u.email), h('td', null, u.admin_of || ''),
-          h('td', null, h('input', { type: 'checkbox', checked: u.is_admin, 'aria-label': `${u.name} is a program admin`, onchange: async (e) => { try { await A.patch('/admin/users/' + u.id, { is_admin: e.target.checked }); toast('Saved'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message, true); } } })),
-          h('td', { class: 'right nowrap' }, orgs.length > 0 && [sel, ' ', h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/users/${u.id}/org-admin`, { org_id: sel.value }); reload(); }) }, 'Make church admin'), ' ', h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/users/${u.id}/org-admin`, { org_id: sel.value, remove: true }); reload(); }) }, 'Remove')]));
+          h('td', null, toggle(u, 'is_scorer', 'is a range officer')), h('td', null, toggle(u, 'is_admin', 'is a program admin')),
+          h('td', { class: 'right nowrap' }, orgs.length > 0 && [sel, ' ', h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/users/${u.id}/org-admin`, { org_id: sel.value }); reload(); }) }, 'Make church admin'), ' ', h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/users/${u.id}/org-admin`, { org_id: sel.value, remove: true }); reload(); }) }, 'Remove'), ' '],
+            h('button', { class: 'btn secondary small', 'aria-label': `Reset link for ${u.name}`, onclick: guard(() => resetLink(u)) }, 'Reset link'), ' ',
+            h('button', { class: 'btn danger small', 'aria-label': `Delete account ${u.name}`, onclick: guard(async () => { if (await confirmDialog(`Delete ${u.name}\u2019s login? Their training records stay.`)) { await A.del('/admin/users/' + u.id); toast('Account deleted'); reload(); } }) }, 'Delete')));
       })))));
+}
+async function resetLink(u) {
+  const r = await A.post(`/admin/users/${u.id}/reset-link`);
+  const url = location.origin + r.path;
+  const box = h('input', { value: url, readonly: true, 'aria-label': 'Reset link', onfocus: (e) => e.target.select() });
+  modal(`Reset link for ${u.name}`, h('div', null, h('p', null, 'Send this to them by text or email. It works once and expires in 24 hours.'), box), { actions: (close) => [
+    h('button', { class: 'btn secondary', onclick: close }, 'Close'),
+    h('button', { class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(url); toast('Copied'); } catch { box.select(); toast('Select and copy the link', true); } } }, 'Copy link')] });
 }
 
 // ---------------------------------------------------------------- Courses

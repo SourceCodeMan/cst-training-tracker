@@ -5,3 +5,5 @@ data-demo/
 *.db-wal
 *.db-shm
 shots/
+test-results/
+backups/

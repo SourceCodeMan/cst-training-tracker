@@ -93,3 +93,11 @@ test('normalizeResultInput', () => {
   assert.ok(S.normalizeResultInput(pair, { value: 20, value2: -1 }, cfg).error);
   assert.equal(S.normalizeResultInput(check, {}, cfg).data.value, 1);
 });
+
+test('cwpStatus: expired, expiring within the warning window, ok, none', () => {
+  assert.equal(S.cwpStatus('2026-01-01', '2026-06-01'), 'expired');
+  assert.equal(S.cwpStatus('2026-06-01', '2026-06-01'), 'expiring', 'expires today is still valid but expiring');
+  assert.equal(S.cwpStatus('2026-07-31', '2026-06-01', 60), 'expiring');
+  assert.equal(S.cwpStatus('2026-08-01', '2026-06-01', 60), 'ok');
+  assert.equal(S.cwpStatus(null, '2026-06-01'), null);
+});

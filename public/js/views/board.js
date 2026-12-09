@@ -25,7 +25,7 @@ export function boardTable(data, opts = {}) {
   const body = shown.map((r) => h('tr', { class: r.mine ? 'mine' : '' },
     h('td', { class: 'name' }, opts.nameLink ? h('a', { href: opts.nameLink(r), style: 'color:inherit' }, r.name) : r.name),
     showOrg && h('td', { class: 'org' }, r.org_name || 'Independent'),
-    showCwp && h('td', null, r.cwp_exp ? fmtDate(r.cwp_exp) : ''),
+    showCwp && h('td', { class: r.cwp_status === 'expired' ? 'cwp-expired' : r.cwp_status === 'expiring' ? 'cwp-expiring' : '', title: r.cwp_status === 'expired' ? 'Permit expired' : r.cwp_status === 'expiring' ? 'Permit expires soon' : '' }, r.cwp_exp ? fmtDate(r.cwp_exp) : '', r.cwp_status === 'expired' ? ' \u26A0 expired' : r.cwp_status === 'expiring' ? ' \u26A0' : ''),
     items.map((it) => cell(it, r.cells[it.key], data.scope.type))));
   if (!shown.length) body.push(h('tr', null, h('td', { colspan: 2 + items.length, class: 'muted' }, rows.length ? 'No one matches that search.' : 'No one yet.')));
 
@@ -77,9 +77,28 @@ export function legend() {
     h('span', { class: 'muted' }, 'Best score per course. Times are seconds (lower is better). Tap a column heading to sort.'));
 }
 
+/** Season (year) picker. */
+export function seasonPicker(data, onChange) {
+  return h('select', { 'aria-label': 'Season', style: 'width:auto', onchange: (e) => onChange(e.target.value) },
+    data.seasons.map((y) => h('option', { value: y, selected: String(y) === String(data.season) }, `${y} season`)), h('option', { value: 'all', selected: data.season === 'all' }, 'All seasons'));
+}
+
+/** Big-screen board for a TV at the range: no controls, refreshes itself every minute. */
+export async function kioskBoard(el) {
+  const wrap = h('div');
+  const load = async () => {
+    const data = await A.get('/board?sort=a2&dir=asc');
+    clear(wrap).append(h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:.5rem' }, h('h1', { style: 'margin:0' }, `${data.season} \u00B7 ${data.programName}`), h('span', { class: 'muted' }, 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))),
+      boardTable(data, { sort: 'a2', dir: 'asc' }), h('div', { style: 'margin-top:.5rem' }, legend()));
+  };
+  await load();
+  const t = setInterval(() => { if (!wrap.isConnected) { clearInterval(t); return; } load().catch(() => {}); }, 60000);
+  el.append(wrap, h('p', { class: 'noprint small' }, h('a', { href: '#/board' }, 'Exit TV mode')));
+}
+
 export async function teamBoard(el) {
-  let sort = 'a2', dir = 'asc', search = '', churchFilter = '';
-  const area = h('div'), title = h('h1', { style: 'margin:0' }, 'Team Board'), sub = h('div', { class: 'muted small' });
+  let sort = 'a2', dir = 'asc', search = '', churchFilter = '', season = '';
+  const area = h('div'), title = h('h1', { style: 'margin:0' }, 'Team Board'), sub = h('div', { class: 'muted small' }), seasonSlot = h('div');
   let data;
   const draw = () => {
     clear(area);
@@ -87,11 +106,11 @@ export async function teamBoard(el) {
     if (churchFilter) view = { ...data, rows: data.rows.filter((r) => (r.org_name || '') === churchFilter) };
     area.append(boardTable(view, { sort, dir, search, onSort: async (k) => { if (sort === k) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = k; dir = 'asc'; } await load(); } }));
   };
-  async function load() { data = await A.get(`/board?sort=${encodeURIComponent(sort)}&dir=${dir}`); title.textContent = data.programName; sub.textContent = `Sorted by ${(data.items.find((i) => i.key === sort) || { name: sort }).name} · ${data.rows.length} people`; draw(); }
+  async function load() { data = await A.get(`/board?sort=${encodeURIComponent(sort)}&dir=${dir}${season ? '&season=' + season : ''}`); seasonSlot.replaceChildren(seasonPicker(data, async (v) => { season = v; await load(); })); title.textContent = `${data.season === 'all' ? 'All seasons' : data.season} \u00B7 ${data.programName}`; sub.textContent = `Sorted by ${(data.items.find((i) => i.key === sort) || { name: sort }).name} · ${data.rows.length} people`; draw(); }
   await load();
   const churches = [...new Set(data.rows.map((r) => r.org_name || '').filter(Boolean))].sort();
   const s = h('input', { type: 'search', placeholder: 'Search name or church', 'aria-label': 'Search', oninput: debounce((e) => { search = e.target.value; draw(); }, 150) });
   const f = h('select', { 'aria-label': 'Filter by church', onchange: (e) => { churchFilter = e.target.value; draw(); } }, h('option', { value: '' }, 'All churches'), churches.map((c) => h('option', { value: c }, c)));
-  el.append(h('div', { class: 'row noprint', style: 'margin-bottom:.7rem' }, h('div', { class: 'grow' }, title, sub), h('div', { style: 'width:14rem' }, s), h('div', { style: 'width:12rem' }, f),
-    h('a', { class: 'btn secondary', href: '/api/board.csv', download: 'cst-board.csv' }, 'Export CSV'), h('button', { class: 'btn secondary', onclick: () => window.print() }, 'Print')), area, h('div', { style: 'margin-top:.6rem' }, legend()));
+  el.append(h('div', { class: 'row noprint', style: 'margin-bottom:.7rem' }, h('div', { class: 'grow' }, title, sub), h('div', { style: 'width:14rem' }, s), h('div', { style: 'width:12rem' }, f), seasonSlot,
+    h('button', { class: 'btn secondary', onclick: () => { location.href = '/api/board.csv' + (season ? '?season=' + season : ''); } }, 'Export CSV'), h('button', { class: 'btn secondary', onclick: () => window.print() }, 'Print'), h('a', { class: 'btn secondary', href: '#/kiosk' }, 'TV mode')), area, h('div', { style: 'margin-top:.6rem' }, legend()));
 }

@@ -1,8 +1,8 @@
 'use strict';
 const express = require('express');
 const { requireUser, isOrgAdmin, canViewPerson } = require('../auth');
-const { bad, forbidden, notFound, str, toId, optNum, audit, getSettings, EMAIL_RE, randomCode } = require('../http');
-const { loadBoard, personDetail, activeItems, canViewTeam } = require('../boardData');
+const { bad, forbidden, notFound, str, toId, optNum, audit, getSettings, EMAIL_RE, randomCode, parseSeason, ApiError } = require('../http');
+const { loadBoard, personDetail, activeItems, canViewTeam, permitInfo } = require('../boardData');
 const { csvCell, normDate } = require('../practiscore');
 const billing = require('../billing');
 
@@ -28,7 +28,8 @@ module.exports = (ctx) => {
     }
     const sort = str(req.query.sort, 30) || 'a2';
     const dir = req.query.dir === 'desc' ? 'desc' : 'asc';
-    return { orgId, sort, dir, data: loadBoard(db, { orgId, sort, dir, viewer: req.user }) };
+    const season = parseSeason(req.query.season);
+    return { orgId, sort, dir, data: loadBoard(db, { orgId, sort, dir, viewer: req.user, season }) };
   }
 
   r.get('/board', (req, res) => {
@@ -43,14 +44,14 @@ module.exports = (ctx) => {
     const fmt = (it, c) => (!c.best ? '' : it.kind === 'check' ? 'X' : it.kind === 'pair' ? (c.best.value2 != null ? `${c.best.value}/${c.best.value2}` : `${c.best.value}`) : c.best.value);
     const lines = [head.map(csvCell).join(',')];
     for (const row of data.rows) lines.push([row.name, row.org_name || 'Independent', row.cwp_exp || '', ...data.items.map((it) => fmt(it, row.cells[it.key]))].map(csvCell).join(','));
-    res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="cst-board.csv"').send(lines.join('\r\n') + '\r\n');
+    res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="cst-board-${data.season}.csv"`).send(lines.join('\r\n') + '\r\n');
   });
 
   // ---- A person's scores + goals ----------------------------------------
   r.get('/people/:id', requireUser, (req, res) => {
     const p = getPerson(toId(req.params.id));
     if (!canViewPerson(req.user, p)) throw forbidden();
-    res.json(personDetail(db, p));
+    res.json(personDetail(db, p, { season: parseSeason(req.query.season) }));
   });
 
   r.patch('/people/:id', requireUser, (req, res) => {
@@ -108,7 +109,7 @@ module.exports = (ctx) => {
     const id = toId(req.params.id); const o = getOrg(id); mustOrgAdmin(req, id);
     const admins = db.prepare('SELECT u.id,u.name,u.email FROM org_admins a JOIN users u ON u.id=a.user_id WHERE a.org_id=? ORDER BY u.name').all(id);
     const roster = db.prepare('SELECT id,name,email,cwp_exp,user_id IS NOT NULL AS has_account, claim_code FROM people WHERE org_id=? AND active=1 ORDER BY name').all(id);
-    res.json({ org: orgView(o, true), admins, roster: roster.map((p) => ({ ...p, has_account: !!p.has_account, claim_code: p.has_account ? undefined : p.claim_code })) });
+    res.json({ org: orgView(o, true), admins, roster: roster.map((p) => ({ ...p, cwp_status: permitInfo(db, p.cwp_exp), has_account: !!p.has_account, claim_code: p.has_account ? undefined : p.claim_code })) });
   });
 
   r.patch('/orgs/:id', requireUser, (req, res) => {

@@ -20,4 +20,11 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const randomCode = (len) => { const b = require('node:crypto').randomBytes(len); return [...b].map((x) => CODE_ALPHABET[x % CODE_ALPHABET.length]).join(''); };
 
-module.exports = { ApiError, bad, forbidden, notFound, audit, getSettings, scoringCfg, str, toId, optNum, EMAIL_RE, randomCode };
+/** Season = calendar year of the result. 'all' disables the filter. Defaults to the current year. */
+const parseSeason = (v) => {
+  if (v === 'all') return 'all';
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 2000 && n <= 2100 ? n : new Date().getUTCFullYear();
+};
+
+module.exports = { parseSeason, ApiError, bad, forbidden, notFound, audit, getSettings, scoringCfg, str, toId, optNum, EMAIL_RE, randomCode };

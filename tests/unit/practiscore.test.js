@@ -62,3 +62,13 @@ test('csvCell neutralises spreadsheet formulas but keeps numbers', () => {
   assert.equal(P.csvCell('a,b'), '"a,b"');
   assert.equal(P.csvCell(null), '');
 });
+
+test('import dates: PractiScore (incl. iOS double spaces) and CSV formats', () => {
+  const { toSqlDate } = require('../../src/routes/imports');
+  assert.equal(toSqlDate('2014-04-28 02:32:26.183'), '2014-04-28 02:32:26');
+  assert.equal(toSqlDate('2014-04-28  02:32:26.183'), '2014-04-28 02:32:26');
+  assert.equal(toSqlDate('2014-04-28'), '2014-04-28 12:00:00');
+  assert.equal(toSqlDate('7/5/2026'), '2026-07-05 12:00:00');
+  assert.equal(toSqlDate(''), null);
+  assert.equal(toSqlDate('next tuesday'), null);
+});

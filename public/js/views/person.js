@@ -1,6 +1,7 @@
 import { h, toast, fmtValue, fmtGoal, fmtTime, fmtDate, fmtWhen, confirmDialog } from '../util.js';
 import * as A from '../api.js';
-import { state, render, refreshMe } from '../main.js';
+import { state, render, refreshMe, joinRow } from '../main.js';
+import { seasonPicker } from './board.js';
 
 export async function myScores(el) {
   const me = state.me;
@@ -13,6 +14,8 @@ export async function myScores(el) {
 }
 export const personPage = (el, [id]) => renderPerson(el, Number(id), {});
 
+let currentSeason = '';
+
 function statusBadge(status) {
   if (status === 'perfect') return h('span', { class: 'badge perfect' }, '★ Perfect');
   if (status === 'pass') return h('span', { class: 'badge pass' }, '✓ Qualified');
@@ -20,17 +23,20 @@ function statusBadge(status) {
 }
 
 async function renderPerson(el, id, { self }) {
-  const d = await A.get('/people/' + id);
+  const d = await A.get('/people/' + id + (currentSeason ? '?season=' + currentSeason : ''));
   const isAdmin = state.me.roles.admin;
   const p = d.person;
 
   const profile = h('div', { class: 'card' },
     h('div', { class: 'row' },
-      h('div', { class: 'grow' }, h('h1', { style: 'margin:0' }, p.name), h('div', { class: 'muted' }, p.org ? p.org.name : 'Independent', p.cwp_exp ? ` · SC CWP expires ${fmtDate(p.cwp_exp)}` : '')),
+      h('div', { class: 'grow' }, h('h1', { style: 'margin:0' }, p.name), h('div', { class: 'muted' }, p.org ? p.org.name : 'Independent', p.cwp_exp ? ` · SC CWP expires ${fmtDate(p.cwp_exp)} ` : ''),
+        p.cwp_status === 'expired' && h('span', { class: 'badge warn' }, '⚠ SC CWP expired'), p.cwp_status === 'expiring' && h('span', { class: 'badge warn' }, '⚠ SC CWP expires soon, time to renew')),
+      h('div', { class: 'noprint' }, seasonPicker(d, (v) => { currentSeason = v; render(); })),
       h('button', { class: 'btn secondary noprint', onclick: () => editProfile(p, () => render()) }, 'Edit profile')));
 
   const cards = h('div', { class: 'cards', style: 'margin-top:1rem' }, d.items.map((it) => itemCard(it, d, id)));
-  el.append(profile, h('h2', null, 'Training progress'), h('p', { class: 'muted small' }, 'Set your own goal for any course. Your church may also set a church-wide goal.'), cards,
+  if (self && !p.org) el.append(h('div', { class: 'notice' }, h('strong', null, 'Not on a church roster yet. '), 'Enter the join code your church leader gave you:', h('div', { style: 'margin-top:.5rem' }, joinRow())));
+  el.append(profile, h('h2', null, `Training progress \u00B7 ${d.season === 'all' ? 'all seasons' : d.season}`), h('p', { class: 'muted small' }, 'Set your own goal for any course. Your church may also set a church-wide goal.'), cards,
     !self && h('p', { style: 'margin-top:1rem' }, h('a', { href: isAdmin ? '#/admin/people' : '#/church' }, '← Back')));
 }
 

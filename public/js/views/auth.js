@@ -18,7 +18,8 @@ export function login(el) {
     field('Email', 'email', { type: 'email', autocomplete: 'username', inputmode: 'email', required: true }),
     field('Password', 'password', { type: 'password', autocomplete: 'current-password', required: true })], 'Sign in',
   async (v) => { await A.post('/auth/login', v); await refreshMe(); navigate('#/'); },
-  h('p', { class: 'muted', style: 'margin-top:1rem' }, 'New here? ', h('a', { href: '#/signup' }, 'Create an account'), '.')));
+  [h('p', { class: 'muted', style: 'margin-top:1rem' }, 'New here? ', h('a', { href: '#/signup' }, 'Create an account'), '.'),
+    h('p', { class: 'muted small' }, 'Forgot your password? Ask your church leader or the program admin for a reset link.')]));
 }
 
 export function signup(el) {
@@ -35,4 +36,14 @@ export function signup(el) {
     if (r.warning) toast(r.warning, true);
   },
   h('p', { class: 'muted', style: 'margin-top:1rem' }, 'Already have an account? ', h('a', { href: '#/login' }, 'Sign in'), '.')));
+}
+
+export async function resetPassword(el, [token]) {
+  let email;
+  try { email = (await A.get('/auth/reset/' + encodeURIComponent(token || ''))).email; }
+  catch (e) { el.append(h('div', { class: 'card narrow' }, h('h1', null, 'Reset link'), h('p', { class: 'error' }, e.message), h('a', { href: '#/login' }, 'Back to sign in'))); return; }
+  el.append(form('Choose a new password', [
+    h('p', { class: 'muted' }, `For ${email}`),
+    field('New password (8+ characters)', 'password', { type: 'password', autocomplete: 'new-password', required: true })], 'Save password',
+  async (v) => { await A.post('/auth/reset', { token, password: v.password }); await refreshMe(); toast('Password saved — you are signed in'); navigate('#/'); }));
 }

@@ -7,6 +7,7 @@ export async function api(method, path, body) {
   } catch {
     const e = new ApiError('You appear to be offline. Check the Wi‑Fi and try again.', 0); e.offline = true; throw e;
   }
+  if (res.headers.get('x-cst-cache')) globalThis.cstOffline = true; // served from the tablet's saved copy
   let data = null;
   try { data = await res.json(); } catch { /* empty */ }
   if (!res.ok) throw new ApiError((data && data.error) || `Request failed (${res.status})`, res.status);

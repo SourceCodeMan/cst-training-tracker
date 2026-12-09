@@ -126,3 +126,12 @@ tr.pending td { background: #fff8e1; }
   .board td.pass, .board td.perfect, .th-g1, .th-g2, .th-g3, .th-g4, .th-g5, .th-ro, .th-info { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .board tr.goals input { border: 0; } .board tfoot td { position: static; }
 }
+
+.board td.cwp-expired { background: #ffd9d6; color: var(--bad); font-weight: 700; }
+.board td.cwp-expiring { background: #ffefc7; font-weight: 600; }
+body.kiosk .topbar { display: none; }
+body.kiosk main { max-width: none; padding: .6rem; }
+body.kiosk .boardwrap { max-height: none; }
+body.kiosk table.board { font-size: 1.15rem; }
+
+[hidden] { display: none !important; }

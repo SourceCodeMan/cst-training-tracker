@@ -174,6 +174,7 @@ function parseResultsCsv(text, items) {
       raw: Number(pick(o, ['raw_time', 'raw', 'time'])) || null,
       procedurals: Number(pick(o, ['procedurals', 'proc', 'procs'])) || 0,
       points_down: Number(pick(o, ['points_down', 'pd', 'down'])) || 0,
+      date: pick(o, ['date', 'match_date', 'recorded_at']),
     };
   });
 }

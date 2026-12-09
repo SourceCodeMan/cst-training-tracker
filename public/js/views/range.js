@@ -35,7 +35,9 @@ export function flushQueue(onProgress) {
 }
 
 export async function rangePage(el) {
-  const [{ items }, { settings }, { orgs }] = await Promise.all([A.get('/admin/items'), A.get('/admin/settings'), A.get('/orgs')]);
+  const { state } = await import('../main.js');
+  if (!(state.me.roles.admin || state.me.roles.scorer)) { el.append(h('div', { class: 'card' }, h('h1', null, 'Range Entry'), h('p', { class: 'error' }, 'Range officers only. Ask the program admin if you score at the range.'))); return; }
+  const [{ items }, { settings }, { orgs }] = await Promise.all([A.get('/admin/items'), A.get('/admin/settings'), A.get('/admin/orgs-list')]);
   const courses = items.filter((i) => i.active && i.kind === 'time' && i.range_course);
   const procSec = Number(settings.procedural_seconds), pdSec = Number(settings.points_down_seconds);
   let people = (await A.get('/admin/people')).people;

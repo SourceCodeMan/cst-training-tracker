@@ -1,6 +1,6 @@
 'use strict';
 const express = require('express');
-const { hashPassword, verifyPassword, createSession, destroySession, setCookie, clearCookie, requireUser } = require('../auth');
+const { hashPassword, verifyPassword, createSession, destroySession, setCookie, clearCookie, requireUser, sha } = require('../auth');
 const { bad, str, EMAIL_RE, randomCode, audit, getSettings } = require('../http');
 const { tx } = require('../db');
 const billing = require('../billing');
@@ -15,7 +15,7 @@ function meView(db, user) {
   }
   return {
     id: user.id, name: user.name, email: user.email,
-    roles: { admin: user.is_admin, orgAdminOf: user.orgAdminOf, participant: !!person },
+    roles: { admin: user.is_admin, scorer: !!user.is_scorer, orgAdminOf: user.orgAdminOf, participant: !!person },
     person,
     boardVisible: user.is_admin || s.board_visibility !== 'private',
     programName: s.program_name,
@@ -68,10 +68,10 @@ module.exports = (ctx) => {
   });
 
   function loadMe(dbh, userId) {
-    const row = dbh.prepare('SELECT id,email,name,is_admin FROM users WHERE id=?').get(userId);
+    const row = dbh.prepare('SELECT id,email,name,is_admin,is_scorer FROM users WHERE id=?').get(userId);
     const orgs = dbh.prepare('SELECT o.id,o.name FROM org_admins a JOIN orgs o ON o.id=a.org_id WHERE a.user_id=? ORDER BY o.name').all(userId);
     const person = dbh.prepare('SELECT * FROM people WHERE user_id=?').get(userId) || null;
-    return { user: meView(dbh, { ...row, is_admin: !!row.is_admin, orgAdminOf: orgs, person }) };
+    return { user: meView(dbh, { ...row, is_admin: !!row.is_admin, is_scorer: !!row.is_scorer, orgAdminOf: orgs, person }) };
   }
 
   r.post('/login', (req, res) => {
@@ -112,6 +112,56 @@ module.exports = (ctx) => {
     if (req.user.person) return res.json({ ok: true, ...loadMe(db, req.user.id) });
     db.prepare('INSERT INTO people (user_id,name,email,claim_code) VALUES (?,?,?,?)').run(req.user.id, req.user.name, req.user.email, randomCode(8));
     res.status(201).json({ ok: true, ...loadMe(db, req.user.id) });
+  });
+
+  // One-time reset link made by an admin (no email service yet). The token is only stored hashed.
+  r.get('/reset/:token', (req, res) => {
+    const row = db.prepare('SELECT r.*,u.email FROM password_resets r JOIN users u ON u.id=r.user_id WHERE token_hash=?').get(sha(String(req.params.token)));
+    if (!row || row.used_at || row.expires_at < new Date().toISOString()) return res.status(400).json({ error: 'This reset link has expired or was already used. Ask for a new one.' });
+    res.json({ email: row.email });
+  });
+  r.post('/reset', (req, res) => {
+    const token = String(req.body.token || ''), password = String(req.body.password || '');
+    if (!ctx.loginLimiter.check('reset|' + req.ip)) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
+    const row = db.prepare('SELECT * FROM password_resets WHERE token_hash=?').get(sha(token));
+    if (!row || row.used_at || row.expires_at < new Date().toISOString()) throw bad('This reset link has expired or was already used. Ask for a new one.');
+    if (password.length < 8) throw bad('Password must be at least 8 characters');
+    tx(db, () => {
+      db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(password), row.user_id);
+      db.prepare("UPDATE password_resets SET used_at=datetime('now') WHERE token_hash=?").run(row.token_hash);
+      db.prepare('DELETE FROM sessions WHERE user_id=?').run(row.user_id);
+      audit(db, { id: row.user_id }, 'password.reset', '');
+    });
+    setCookie(res, createSession(db, row.user_id), ctx.secureCookies);
+    res.json({ ok: true, ...loadMe(db, row.user_id) });
+  });
+
+  // A participant who signed up without a code can join a church later.
+  r.post('/join', requireUser, (req, res) => {
+    const code = str(req.body.code, 20).toUpperCase().replace(/\s+/g, '');
+    const person = req.user.person;
+    if (!person) throw bad('Add yourself as a participant first');
+    if (person.org_id) throw bad('You are already on a church roster. Ask the program admin to move you.');
+    const org = db.prepare('SELECT * FROM orgs WHERE join_code=?').get(code);
+    if (!org) throw bad('That join code was not recognised');
+    const gate = billing.canAddPeople(db, org.id);
+    if (!gate.ok) throw bad(gate.reason);
+    db.prepare('UPDATE people SET org_id=? WHERE id=?').run(org.id, person.id);
+    audit(db, req.user, 'org.join', org.id);
+    res.json({ ok: true, ...loadMe(db, req.user.id) });
+  });
+
+  // Delete my login. Training records stay with the program (unlinked from the account).
+  r.post('/delete-account', requireUser, (req, res) => {
+    const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id);
+    if (!verifyPassword(String(req.body.password || ''), u.password_hash)) throw bad('Password is incorrect');
+    if (u.is_admin && db.prepare('SELECT COUNT(*) c FROM users WHERE is_admin=1').get().c <= 1) throw bad('You are the only admin. Make someone else an admin first.');
+    tx(db, () => {
+      audit(db, req.user, 'user.delete_self', u.email);
+      db.prepare('DELETE FROM users WHERE id=?').run(u.id);
+    });
+    clearCookie(res);
+    res.json({ ok: true });
   });
 
   return r;

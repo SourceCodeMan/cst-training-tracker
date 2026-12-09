@@ -12,10 +12,21 @@ const views = {
   church: () => import('./views/church.js').then((m) => m.churchPage),
   range: () => import('./views/range.js').then((m) => m.rangePage),
   admin: () => import('./views/admin.js').then((m) => m.adminPage),
+  reset: () => import('./views/auth.js').then((m) => m.resetPassword),
+  kiosk: () => import('./views/board.js').then((m) => m.kioskBoard),
 };
 
+const ME_KEY = 'cst_me_v1';
 export async function refreshMe() {
-  const r = await A.get('/auth/me');
+  let r;
+  try { r = await A.get('/auth/me'); localStorage.setItem(ME_KEY, JSON.stringify(r)); }
+  catch (e) {
+    // Offline: carry on as the last signed-in user so the range page still opens.
+    if (!e.offline) throw e;
+    r = JSON.parse(localStorage.getItem(ME_KEY) || 'null');
+    if (!r) throw e;
+    state.offline = true;
+  }
   state.me = r.user; state.programName = r.programName || state.programName; state.publicBoard = r.publicBoard;
   document.title = state.programName;
 }
@@ -27,7 +38,7 @@ function defaultRoute() {
   if (!me) return state.publicBoard ? 'board' : 'login';
   if (me.roles.participant) return 'me';
   if (me.roles.orgAdminOf.length) return 'church/' + me.roles.orgAdminOf[0].id;
-  if (me.roles.admin) return 'range';
+  if (me.roles.admin || me.roles.scorer) return 'range';
   return 'me';
 }
 
@@ -41,7 +52,8 @@ function navItems() {
   if (me.roles.participant) items.push(['me', 'My Scores']);
   if (me.boardVisible) items.push(['board', 'Team Board']);
   if (me.roles.orgAdminOf.length) items.push(['church/' + me.roles.orgAdminOf[0].id, me.roles.orgAdminOf.length > 1 ? 'My Churches' : 'My Church']);
-  if (me.roles.admin) items.push(['range', 'Range Entry'], ['admin', 'Admin']);
+  if (me.roles.admin || me.roles.scorer) items.push(['range', 'Range Entry']);
+  if (me.roles.admin) items.push(['admin', 'Admin']);
   return items;
 }
 
@@ -49,15 +61,28 @@ function accountDialog() {
   const me = state.me;
   const cur = h('input', { type: 'password', autocomplete: 'current-password' }), nxt = h('input', { type: 'password', autocomplete: 'new-password' });
   const err = h('div', { class: 'error', role: 'alert' });
+  const delPw = h('input', { type: 'password', placeholder: 'Your password', 'aria-label': 'Password to confirm deletion', style: 'flex:1' });
   const body = h('div', null,
     h('p', { class: 'muted' }, `${me.name} — ${me.email}`),
-    h('p', null, [me.roles.participant && h('span', { class: 'badge' }, 'Participant'), ' ', me.roles.orgAdminOf.length > 0 && h('span', { class: 'badge' }, 'Church admin'), ' ', me.roles.admin && h('span', { class: 'badge' }, 'Admin')]),
+    h('p', null, [me.roles.participant && h('span', { class: 'badge' }, 'Participant'), ' ', me.roles.orgAdminOf.length > 0 && h('span', { class: 'badge' }, 'Church admin'), ' ', me.roles.scorer && h('span', { class: 'badge' }, 'Range officer'), ' ', me.roles.admin && h('span', { class: 'badge' }, 'Admin')]),
     !me.roles.participant && h('button', { class: 'btn secondary', onclick: async () => { await A.post('/auth/participant'); await refreshMe(); toast('You now have a My Scores page'); document.querySelector('.modal-bg')?.remove(); navigate('#/me'); } }, 'Add me as a participant'),
+    me.roles.participant && !me.person.org && h('div', { style: 'margin-top:1rem' }, h('h3', null, 'Join your church'), joinRow(() => document.querySelector('.modal-bg')?.remove())),
     h('h3', { style: 'margin-top:1rem' }, 'Change password'),
     h('label', { class: 'field' }, h('span', null, 'Current password'), cur),
-    h('label', { class: 'field' }, h('span', null, 'New password (8+ characters)'), nxt), err);
+    h('label', { class: 'field' }, h('span', null, 'New password (8+ characters)'), nxt), err,
+    h('details', { style: 'margin-top:1rem' }, h('summary', { class: 'muted', style: 'min-height:44px;display:flex;align-items:center;cursor:pointer' }, 'Delete my account'),
+      h('p', { class: 'small muted' }, 'This removes your login. Your training records stay with the program so your church keeps its history.'),
+      h('div', { class: 'row' }, delPw, h('button', { class: 'btn danger', onclick: async () => { try { await A.post('/auth/delete-account', { password: delPw.value }); localStorage.removeItem(ME_KEY); location.hash = '#/login'; location.reload(); } catch (e) { err.textContent = e.message; } } }, 'Delete'))));
   modal('Account', body, { actions: (close) => [h('button', { class: 'btn secondary', onclick: close }, 'Close'),
     h('button', { class: 'btn', onclick: async () => { err.textContent = ''; try { await A.post('/auth/password', { current: cur.value, next: nxt.value }); toast('Password changed'); close(); } catch (e) { err.textContent = e.message; } } }, 'Change password')] });
+}
+
+/** Code box + button that puts the signed-in participant on a church roster. */
+export function joinRow(after) {
+  const code = h('input', { placeholder: 'Church join code', 'aria-label': 'Church join code', autocapitalize: 'characters', style: 'flex:1' });
+  return h('div', { class: 'row' }, code, h('button', { class: 'btn', onclick: async () => {
+    try { await A.post('/auth/join', { code: code.value }); await refreshMe(); toast('You joined ' + state.me.person.org.name); after && after(); render(); } catch (e) { toast(e.message, true); }
+  } }, 'Join'));
 }
 
 function feedbackDialog() {
@@ -79,10 +104,19 @@ function shell(route) {
     me && h('div', { class: 'userbox' },
       h('button', { class: 'btn light small', onclick: accountDialog }, me.name.split(' ')[0]),
       h('button', { class: 'btn light small', onclick: feedbackDialog }, 'Feedback'),
-      h('button', { class: 'btn light small', onclick: async () => { await A.post('/auth/logout'); state.me = null; await refreshMe(); navigate('#/login'); } }, 'Sign out')));
+      h('button', { class: 'btn light small', onclick: signOut }, 'Sign out')));
   const main = h('main', { id: 'main', tabindex: '-1' });
   const app = document.getElementById('app'); clear(app); app.append(bar, main);
   return main;
+}
+
+async function signOut() {
+  try { await A.post('/auth/logout'); } catch { /* offline: still clear local state */ }
+  localStorage.removeItem(ME_KEY);
+  if (window.caches) for (const k of await caches.keys()) await caches.delete(k); // don't leave data on a shared tablet
+  state.me = null;
+  try { await refreshMe(); } catch { /* ignore */ }
+  navigate('#/login');
 }
 
 let renderToken = 0;
@@ -91,10 +125,13 @@ export async function render() {
   const parts = (location.hash.replace(/^#\/?/, '') || defaultRoute()).split('/');
   if (!location.hash) { history.replaceState(null, '', '#/' + parts.join('/')); }
   const name = parts[0], params = parts.slice(1);
-  const needsAuth = !['login', 'signup'].includes(name) && !(name === 'board' && state.publicBoard);
+  const needsAuth = !['login', 'signup', 'reset'].includes(name) && !(['board', 'kiosk'].includes(name) && state.publicBoard);
   if (needsAuth && !state.me) { location.hash = '#/login'; return; }
   if (!views[name]) { location.hash = '#/' + defaultRoute(); return; }
   const main = shell(parts.join('/'));
+  document.body.classList.toggle('kiosk', name === 'kiosk');
+  main.before(h('div', { id: 'offline-banner', class: 'queue noprint', style: 'margin:0;border-radius:0', role: 'status' }, 'Offline \u2014 showing the last data this tablet saw. Range entries will sync when the connection is back.'));
+  updateBanner();
   main.append(h('p', { class: 'loading' }, 'Loading…'));
   try {
     const view = await views[name]();
@@ -102,6 +139,7 @@ export async function render() {
     await view(holder, params);
     if (token !== renderToken) return;
     clear(main).append(...holder.childNodes);
+    updateBanner();
     main.focus({ preventScroll: true });
   } catch (e) {
     if (token !== renderToken) return;
@@ -112,3 +150,21 @@ export async function render() {
 
 window.addEventListener('hashchange', render);
 (async () => { try { await refreshMe(); } catch { /* offline: show login */ } render(); })();
+function updateBanner() {
+  const b = document.getElementById('offline-banner');
+  if (b) b.hidden = !(state.offline || globalThis.cstOffline || !navigator.onLine);
+}
+// Connection changes only flip the banner. Re-drawing the page here would wipe a score half-typed at the range.
+window.addEventListener('offline', updateBanner);
+window.addEventListener('online', () => {
+  const wasStale = state.offline || globalThis.cstOffline;
+  state.offline = false; globalThis.cstOffline = false; updateBanner();
+  const route = location.hash.replace(/^#\/?/, '').split('/')[0];
+  // Range Entry syncs its own queue; other screens reload so cached data is replaced with live data.
+  if (wasStale && route !== 'range') refreshMe().then(render).catch(() => {});
+  else refreshMe().catch(() => {});
+});
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
+  navigator.serviceWorker.register('/sw.js').catch(() => { /* offline support is a bonus, not a requirement */ });
+}

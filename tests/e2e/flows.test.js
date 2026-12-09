@@ -125,6 +125,9 @@ test('range entry works offline: entries queue on the tablet, then sync once, wi
   await page.getByRole('button', { name: 'H3', exact: true }).tap();
   await page.getByLabel('Raw time in seconds').fill('55.5');
   await page.context().setOffline(true);
+  // Losing signal mid-entry must not wipe what the range officer already typed.
+  await page.locator('#offline-banner').waitFor({ state: 'visible' });
+  assert.equal(await page.getByLabel('Raw time in seconds').inputValue(), '55.5');
   await page.getByRole('button', { name: 'Save score' }).tap();
   await page.locator('.toast', { hasText: /saved on this tablet/i }).waitFor();
   await page.getByText('1 entry waiting to sync').waitFor();
@@ -134,6 +137,7 @@ test('range entry works offline: entries queue on the tablet, then sync once, wi
   await page.context().setOffline(false);
   // Coming back online syncs by itself; no one has to remember to press anything.
   await page.getByText('waiting to sync').waitFor({ state: 'detached' });
+  await page.locator('#offline-banner').waitFor({ state: 'hidden' });
   await page.waitForTimeout(300);
   assert.equal((await admin.get(`/api/people/${person.id}`)).json.history.h3.length, before + 1);
   noErrors(page);

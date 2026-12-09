@@ -1,16 +1,23 @@
 'use strict';
 const express = require('express');
-const { requireAdmin } = require('../auth');
+const { requireAdmin, requireScorer, sha } = require('../auth');
 const { bad, notFound, str, toId, optNum, audit, getSettings, scoringCfg, EMAIL_RE, randomCode, ApiError } = require('../http');
 const { normalizeResultInput } = require('../scoring');
 const { tx } = require('../db');
 const billing = require('../billing');
 const { normDate } = require('../practiscore');
+const { permitInfo } = require('../boardData');
 
 module.exports = (ctx) => {
   const { db } = ctx;
   const r = express.Router();
-  r.use(requireAdmin);
+  // Range officers (scorers) get the range-day endpoints; everything else is admin-only.
+  const SCORER_ROUTES = [['POST', /^\/results$/], ['GET', /^\/results$/], ['PATCH', /^\/results\/\d+$/], ['DELETE', /^\/results\/\d+$/],
+    ['GET', /^\/people$/], ['POST', /^\/people$/], ['GET', /^\/items$/], ['GET', /^\/settings$/], ['GET', /^\/orgs-list$/]];
+  r.use((req, res, next) => (SCORER_ROUTES.some(([m, re]) => m === req.method && re.test(req.path)) ? requireScorer : requireAdmin)(req, res, next));
+  const ownOrAdmin = (req, row) => { if (!req.user.is_admin && row.recorded_by !== req.user.id) throw new ApiError(403, 'Range officers can only change runs they entered'); };
+
+  r.get('/orgs-list', (_req, res) => res.json({ orgs: db.prepare('SELECT id,name FROM orgs ORDER BY name').all() }));
 
   const item = (key) => db.prepare('SELECT * FROM items WHERE key=?').get(key) || (() => { throw notFound('Unknown course'); })();
   const person = (id) => db.prepare('SELECT * FROM people WHERE id=?').get(id) || (() => { throw notFound('Person not found'); })();
@@ -48,6 +55,7 @@ module.exports = (ctx) => {
 
   r.patch('/results/:id', (req, res) => {
     const cur = db.prepare('SELECT * FROM results WHERE id=?').get(toId(req.params.id)); if (!cur) throw notFound();
+    ownOrAdmin(req, cur);
     const it = item(cur.item_key);
     const { error, data } = normalizeResultInput(it, { ...cur, ...req.body }, scoringCfg(db));
     if (error) throw bad(error);
@@ -62,8 +70,9 @@ module.exports = (ctx) => {
 
   r.delete('/results/:id', (req, res) => {
     const id = toId(req.params.id);
-    const n = db.prepare('DELETE FROM results WHERE id=?').run(id).changes;
-    if (!n) throw notFound();
+    const cur = db.prepare('SELECT * FROM results WHERE id=?').get(id); if (!cur) throw notFound();
+    ownOrAdmin(req, cur);
+    db.prepare('DELETE FROM results WHERE id=?').run(id);
     audit(db, req.user, 'result.delete', id);
     res.json({ ok: true });
   });
@@ -77,7 +86,9 @@ module.exports = (ctx) => {
       FROM people p LEFT JOIN orgs o ON o.id=p.org_id
       WHERE (lower(p.name) LIKE ? OR lower(COALESCE(p.email,'')) LIKE ?) ${org ? 'AND p.org_id=?' : ''} ${req.query.all ? '' : 'AND p.active=1'}
       ORDER BY p.name LIMIT 500`).all(q, q, ...(org ? [org] : []));
-    res.json({ people: rows.map((p) => { const [gun, sights] = (p.last_gun || '|').split('|'); const { last_gun, ...rest } = p; return { ...rest, has_account: !!p.has_account, gun: gun || '', sights: sights || '' }; }) });
+    let out = rows.map((p) => { const [gun, sights] = (p.last_gun || '|').split('|'); const { last_gun, ...rest } = p; return { ...rest, cwp_status: permitInfo(db, p.cwp_exp), has_account: !!p.has_account, gun: gun || '', sights: sights || '' }; });
+    if (req.query.permits) out = out.filter((p) => ['expired', 'expiring'].includes(p.cwp_status));
+    res.json({ people: out });
   });
 
   r.post('/people', (req, res) => {
@@ -147,10 +158,10 @@ module.exports = (ctx) => {
 
   // ---- Users -------------------------------------------------------------
   r.get('/users', (_req, res) => {
-    const users = db.prepare(`SELECT u.id,u.name,u.email,u.is_admin,u.created_at,
+    const users = db.prepare(`SELECT u.id,u.name,u.email,u.is_admin,u.is_scorer,u.created_at,
       (SELECT group_concat(o.name,', ') FROM org_admins a JOIN orgs o ON o.id=a.org_id WHERE a.user_id=u.id) AS admin_of
       FROM users u ORDER BY u.name`).all();
-    res.json({ users: users.map((u) => ({ ...u, is_admin: !!u.is_admin })) });
+    res.json({ users: users.map((u) => ({ ...u, is_admin: !!u.is_admin, is_scorer: !!u.is_scorer })) });
   });
   r.patch('/users/:id', (req, res) => {
     const id = toId(req.params.id);
@@ -161,6 +172,29 @@ module.exports = (ctx) => {
       db.prepare('UPDATE users SET is_admin=? WHERE id=?').run(makeAdmin, id);
       audit(db, req.user, 'user.admin', `${u.email}=${makeAdmin}`);
     }
+    if (req.body.is_scorer !== undefined) {
+      db.prepare('UPDATE users SET is_scorer=? WHERE id=?').run(req.body.is_scorer ? 1 : 0, id);
+      audit(db, req.user, 'user.scorer', `${u.email}=${req.body.is_scorer ? 1 : 0}`);
+    }
+    res.json({ ok: true });
+  });
+  // One-time password reset link, valid 24 hours. Hand it to the person (text, email).
+  r.post('/users/:id/reset-link', (req, res) => {
+    const id = toId(req.params.id);
+    const u = db.prepare('SELECT id,email FROM users WHERE id=?').get(id); if (!u) throw notFound();
+    const token = require('node:crypto').randomBytes(24).toString('base64url');
+    const exp = new Date(Date.now() + 864e5).toISOString();
+    db.prepare('DELETE FROM password_resets WHERE user_id=?').run(id);
+    db.prepare('INSERT INTO password_resets (token_hash,user_id,created_by,expires_at) VALUES (?,?,?,?)').run(sha(token), id, req.user.id, exp);
+    audit(db, req.user, 'user.reset_link', u.email);
+    res.status(201).json({ path: `/#/reset/${token}`, expires_at: exp });
+  });
+  r.delete('/users/:id', (req, res) => {
+    const id = toId(req.params.id);
+    if (id === req.user.id) throw bad('Use Account > Delete my account to remove yourself');
+    const u = db.prepare('SELECT * FROM users WHERE id=?').get(id); if (!u) throw notFound();
+    db.prepare('DELETE FROM users WHERE id=?').run(id); // their roster entry and scores stay, unlinked
+    audit(db, req.user, 'user.delete', u.email);
     res.json({ ok: true });
   });
   r.post('/users/:id/org-admin', (req, res) => {

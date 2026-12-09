@@ -181,4 +181,12 @@ function normalizeResultInput(item, body, cfg) {
   return { data: out };
 }
 
-module.exports = { computeFinal, isBetter, bestResult, cellStatus, goalMet, buildBoard, sortRows, summarize, normalizeResultInput, round2, meetsThreshold };
+/** Permit status for an ISO date: 'expired' | 'expiring' (within warnDays) | 'ok' | null (no date). */
+function cwpStatus(iso, today = new Date().toISOString().slice(0, 10), warnDays = 60) {
+  if (!iso) return null;
+  if (iso < today) return 'expired';
+  const days = Math.round((Date.parse(iso + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 864e5);
+  return days <= warnDays ? 'expiring' : 'ok';
+}
+
+module.exports = { cwpStatus, computeFinal, isBetter, bestResult, cellStatus, goalMet, buildBoard, sortRows, summarize, normalizeResultInput, round2, meetsThreshold };

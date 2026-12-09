@@ -8,7 +8,7 @@ Requires Node 22.13+.
 npm install
 ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a-long-password' npm start     # http://localhost:3000
 ```
-Data lives in `./data/cst.db` (set `DATA_DIR` to move it). Back that file up.
+Data lives in `./data/cst.db` (set `DATA_DIR` to move it). `npm run backup` writes a consistent copy to `./backups/` (safe while the server runs).
 
 Try it with fictional demo data:
 ```bash
@@ -21,13 +21,21 @@ DATA_DIR=./data-demo PORT=3111 npm start
 - **My Scores**: each participant's best per course, history, their own goal per course, and their church's goal.
 - **Team Board**: the sheet. One row per person, sortable by any course, search/filter by church, CSV export, print layout.
 - **My Church**: scoreboard scoped to the church, church-wide goal row, roster with personal sign-up codes, join code, co-admins.
-- **Range Entry** (admins): big-button version of the clipboard (church, name, gun/sights, course, raw time, procedurals, points down, final). Works through Wi-Fi drops.
-- **Admin**: people (merge duplicates), churches, users and roles, courses and thresholds, **imports (roster CSV, PractiScore `.psc`, results CSV)**, settings, billing stub, audit log and user feedback.
+- **Range Entry** (range officers and admins): big-button version of the clipboard (church, name, gun/sights, course, raw time, procedurals, points down, final). Works through Wi-Fi drops; the app itself also opens offline once it has been loaded.
+- **TV mode** (`#/kiosk`): full-screen board for the range lobby, refreshes every minute.
+- **Seasons**: the board and profiles show one calendar year at a time (or all time).
+- **Accounts**: anyone can join a church with its join code, change their password, or delete their account. Admins hand out one-time password reset links (no email server needed yet).
+- **Admin**: people (merge duplicates, filter by expiring CWP permits), churches, users and roles, courses and thresholds, **imports (roster CSV, PractiScore `.psc`, results CSV)**, settings, billing stub, audit log and user feedback.
 
 ## Test
 ```bash
-npm test               # unit + API + end-to-end (needs Chromium via Playwright)
+npm test               # everything below, in order
+npm run test:unit      # scoring, PractiScore parsing, migrations, backup
+npm run test:api       # every endpoint and the full permission matrix
+npm run test:e2e       # real Chromium at iPad size + accessibility (axe) scans
+npm run test:uat       # end-user journeys; writes test-results/uat-report.html with screenshots
 ```
+CI runs all of it on every push and keeps the UAT report as a downloadable artifact.
 See `docs/TEST-PLAN.md` for the regression strategy and the tablet user-testing script, `docs/ARCHITECTURE.md` for design notes and the PractiScore findings, `docs/BILLING.md` for the billing options.
 
 ## Deploy

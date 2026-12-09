@@ -1,7 +1,7 @@
 import { h, clear, toast, modal, confirmDialog, fmtDate } from '../util.js';
 import * as A from '../api.js';
 import { state, render } from '../main.js';
-import { boardTable, legend } from './board.js';
+import { boardTable, legend, seasonPicker } from './board.js';
 
 export async function churchPage(el, params) {
   const orgs = (await A.get('/orgs')).orgs;
@@ -20,14 +20,15 @@ export async function churchPage(el, params) {
 }
 
 async function scores(area, org) {
-  let sort = 'a2', dir = 'asc';
-  const wrap = h('div');
+  let sort = 'a2', dir = 'asc', season = '';
+  const wrap = h('div'), seasonSlot = h('div');
   async function load() {
-    const data = await A.get(`/board?org=${org.id}&sort=${sort}&dir=${dir}`);
+    const data = await A.get(`/board?org=${org.id}&sort=${sort}&dir=${dir}${season ? '&season=' + season : ''}`);
+    seasonSlot.replaceChildren(seasonPicker(data, (v) => { season = v; load(); }));
     clear(wrap).append(boardTable(data, { sort, dir, orgId: org.id, orgGoalsEditable: true, nameLink: (r) => '#/person/' + r.id, onChange: load, onSort: (k) => { if (sort === k) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = k; dir = 'asc'; } load(); } }));
   }
   await load();
-  area.append(h('p', { class: 'muted' }, 'Set a church-wide goal in the yellow row (e.g. everyone under 50 seconds on A2). Each person also sees it on their own page. Tap a name for their detail.'), wrap,
+  area.append(h('div', { class: 'row noprint', style: 'margin-bottom:.5rem' }, seasonSlot), h('p', { class: 'muted' }, 'Set a church-wide goal in the yellow row (e.g. everyone under 50 seconds on A2). Each person also sees it on their own page. Tap a name for their detail.'), wrap,
     h('div', { style: 'margin-top:.6rem' }, legend()), h('div', { class: 'row noprint', style: 'margin-top:.8rem' }, h('a', { class: 'btn secondary', href: `/api/board.csv?org=${org.id}`, download: 'church-scores.csv' }, 'Export CSV'), h('button', { class: 'btn secondary', onclick: () => window.print() }, 'Print')));
 }
 
@@ -42,7 +43,7 @@ async function roster(area, org) {
     h('h2', null, `Roster (${d.roster.length})`),
     h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Email', 'SC CWP exp', 'Account', ''].map((t) => h('th', null, t)))),
       h('tbody', null, d.roster.map((p) => h('tr', null,
-        h('td', null, h('a', { href: '#/person/' + p.id }, p.name)), h('td', { class: 'muted' }, p.email || ''), h('td', null, fmtDate(p.cwp_exp)),
+        h('td', null, h('a', { href: '#/person/' + p.id }, p.name)), h('td', { class: 'muted' }, p.email || ''), h('td', null, fmtDate(p.cwp_exp), ' ', p.cwp_status === 'expired' ? h('span', { class: 'badge warn' }, 'expired') : p.cwp_status === 'expiring' ? h('span', { class: 'badge warn' }, 'expires soon') : ''),
         h('td', null, p.has_account ? h('span', { class: 'badge ok' }, 'Signed up') : h('span', null, 'Code: ', h('strong', null, p.claim_code))),
         h('td', { class: 'right' }, h('button', { class: 'btn danger small', 'aria-label': `Remove ${p.name}`, onclick: async () => { if (await confirmDialog(`Remove ${p.name} from ${org.name}? Their scores are kept.`, 'Remove')) { await A.del(`/orgs/${org.id}/people/${p.id}`); render(); } } }, 'Remove'))))))));
 }

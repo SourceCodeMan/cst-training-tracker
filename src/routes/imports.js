@@ -7,6 +7,16 @@ const { computeFinal } = require('../scoring');
 const { tx } = require('../db');
 const billing = require('../billing');
 
+/** PractiScore dates look like '2014-04-28 02:32:26.183' (iOS adds stray spaces); CSV dates like 7/15/2026. */
+function toSqlDate(v) {
+  const s = String(v || '').trim().replace(/\s+/g, ' ');
+  let m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(s);
+  if (m) return `${m[1]}-${m[2]}-${m[3]} ${m[4] || '12'}:${m[5] || '00'}:${m[6] || '00'}`;
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+  if (m) return `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')} 12:00:00`;
+  return null;
+}
+
 module.exports = (ctx) => {
   const { db } = ctx;
   const r = express.Router();
@@ -56,12 +66,13 @@ module.exports = (ctx) => {
     const items = timeItems();
     const cfg = scoringCfg(db);
     const people = db.prepare('SELECT id,name,email FROM people WHERE active=1').all();
-    let source, sourceTag, candidates = [], stages = null, matchName = '', csvSkipped = [];
+    let source, sourceTag, candidates = [], stages = null, matchName = '', csvSkipped = [], matchAt = null;
 
     if (req.body.data) {
       let psc;
       try { psc = parsePsc(Buffer.from(String(req.body.data), 'base64')); } catch (e) { throw bad(e.message || 'Could not read that file'); }
       matchName = psc.matchName; source = 'practiscore'; sourceTag = psc.matchId || normName(psc.matchName);
+      matchAt = toSqlDate(psc.matchDate);
       const mapping = req.body.mapping || {};
       stages = psc.stages.map((s) => ({ ...s, suggested: guessItemKey(s.name, items), item_key: mapping[s.uuid] !== undefined ? mapping[s.uuid] : guessItemKey(s.name, items) }));
       const sh = new Map(psc.shooters.map((s) => [s.uid, s]));
@@ -69,14 +80,14 @@ module.exports = (ctx) => {
         const st = stages.find((s) => s.uuid === e.stage_uuid); if (!st || !st.item_key) continue;
         if (e.dnf || !e.shot) continue;
         const s = sh.get(e.shooter_uid);
-        candidates.push({ name: s.name, email: (s.email || '').toLowerCase(), item_key: st.item_key, raw: e.raw, procedurals: e.procedurals, points_down: 0, ref: `${sourceTag}:${e.stage_uuid}:${e.shooter_uid}` });
+        candidates.push({ name: s.name, email: (s.email || '').toLowerCase(), item_key: st.item_key, raw: e.raw, procedurals: e.procedurals, points_down: 0, ref: `${sourceTag}:${e.stage_uuid}:${e.shooter_uid}`, at: matchAt });
       }
     } else if (req.body.csv) {
       source = 'csv'; matchName = 'CSV upload';
       const parsed = parseResultsCsv(String(req.body.csv), items);
       if (!parsed.length) throw bad('No rows found. Header should look like: name,course,raw_time,procedurals,points_down');
       const batch = require('node:crypto').createHash('sha1').update(String(req.body.csv)).digest('hex').slice(0, 10);
-      candidates = parsed.filter((p) => p.item_key && p.raw).map((p) => ({ ...p, ref: `${batch}:${p.line}` }));
+      candidates = parsed.filter((p) => p.item_key && p.raw).map((p) => ({ ...p, ref: `${batch}:${p.line}`, at: toSqlDate(p.date) }));
       csvSkipped = parsed.filter((p) => !p.item_key || !p.raw).map((p) => ({ name: p.name, reason: !p.item_key ? `Unknown course "${p.course_label}"` : 'No time' }));
     } else throw bad('Upload a .psc file or paste CSV');
 
@@ -91,9 +102,9 @@ module.exports = (ctx) => {
     const counts = { new: plan.filter((p) => p.status === 'new').length, duplicate: plan.filter((p) => p.status === 'duplicate').length, unmatched: plan.filter((p) => p.status === 'unmatched').length };
 
     if (req.body.commit) {
-      const ins = db.prepare(`INSERT INTO results (person_id,item_key,value,raw_time,procedurals,points_down,source,source_ref,note,recorded_by)
-        VALUES (?,?,?,?,?,?,?,?,?,?)`);
-      tx(db, () => { for (const p of plan) if (p.status === 'new') ins.run(p.person_id, p.item_key, p.final, p.raw, p.procedurals, p.points_down, source, p.ref, `Imported from ${matchName}`, req.user.id); });
+      const ins = db.prepare(`INSERT INTO results (person_id,item_key,value,raw_time,procedurals,points_down,source,source_ref,note,recorded_by,recorded_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,COALESCE(?,datetime('now')))`);
+      tx(db, () => { for (const p of plan) if (p.status === 'new') ins.run(p.person_id, p.item_key, p.final, p.raw, p.procedurals, p.points_down, source, p.ref, `Imported from ${matchName}`, req.user.id, p.at || null); });
       audit(db, req.user, 'import.results', `${source} ${matchName} ${JSON.stringify(counts)}`);
     }
     res.json({ committed: !!req.body.commit, source, matchName, stages, counts, items: items.map((i) => ({ key: i.key, name: i.name })), skipped: csvSkipped, rows: plan.slice(0, 500) });
@@ -101,3 +112,4 @@ module.exports = (ctx) => {
 
   return r;
 };
+module.exports.toSqlDate = toSqlDate;

@@ -6,9 +6,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:unit
-      - run: npm run test:api
-      - run: npm run test:e2e
+      - name: Unit tests (scoring, PractiScore parsing, migrations, backup)
+        run: npm run test:unit
+      - name: API regression tests (auth, permissions, scores, import, billing)
+        run: npm run test:api
+      - name: Browser regression tests (tablet flows + accessibility)
+        run: npm run test:e2e
+      - name: End-user journeys (screenshots + UAT report)
+        if: always()
+        run: npm run test:uat
+      - name: Upload UAT report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: uat-report
+          path: test-results/
+          retention-days: 30
