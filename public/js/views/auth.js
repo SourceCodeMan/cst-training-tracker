@@ -50,7 +50,10 @@ export function signup(el) {
     field('Your name', 'name', { autocomplete: 'name', required: true }),
     field('Email', 'email', { type: 'email', autocomplete: 'username', inputmode: 'email', required: true }),
     field('Password (8+ characters)', 'password', { type: 'password', autocomplete: 'new-password', required: true }),
-    extra], 'Create account',
+    extra,
+    h('label', { class: 'check terms-ok' }, h('input', { type: 'checkbox', name: 'accept_terms', value: '1', required: true }),
+      h('span', null, 'I agree to the ', h('a', { href: '#/terms', target: '_blank' }, 'Terms of Use'), ' and ', h('a', { href: '#/privacy', target: '_blank' }, 'Privacy Policy'),
+        ', and I have read the ', h('a', { href: '#/disclaimer', target: '_blank' }, 'Safety Disclaimer'), '.'))], 'Create account',
   async (v) => {
     const r = await A.post('/auth/signup', v);
     await refreshMe();

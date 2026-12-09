@@ -279,7 +279,12 @@ const MIGRATIONS = [
   ALTER TABLE classes_new RENAME TO classes;
   CREATE INDEX classes_session ON classes(session_id);
   ` },
+  // v9: record when each account accepted the Terms of Use and Privacy Policy, and which version.
+  `ALTER TABLE users ADD COLUMN terms_accepted_at TEXT;
+   ALTER TABLE users ADD COLUMN terms_version TEXT;`,
 ];
+// Bump when the Terms of Use or Privacy Policy change in a way people must accept again.
+const TERMS_VERSION = '2026-12-09-draft';
 const RETENTION_YEARS = 5;
 
 const DEFAULT_ITEMS = [
@@ -352,4 +357,4 @@ function tx(db, fn) {
   catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 
-module.exports = { openDb, tx, MIGRATIONS, RETENTION_YEARS };
+module.exports = { openDb, tx, MIGRATIONS, RETENTION_YEARS, TERMS_VERSION };

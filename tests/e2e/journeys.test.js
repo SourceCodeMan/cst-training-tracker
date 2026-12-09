@@ -18,6 +18,7 @@ const signUp = async (page, name, email, code = '') => {
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password (8+ characters)').fill('journey-pass-1');
   if (code) await page.getByLabel('Church join code').fill(code);
+  await page.getByLabel(/I agree to the Terms of Use/).check();
   await page.getByRole('button', { name: 'Create account' }).tap();
   await page.getByRole('heading', { name }).waitFor();
 };

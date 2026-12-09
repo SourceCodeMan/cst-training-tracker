@@ -34,7 +34,7 @@ function client(base) {
 
 async function signup(base, name, email, extra = {}) {
   const c = client(base);
-  const r = await c.post('/api/auth/signup', { name, email, password: 'password-123', ...extra });
+  const r = await c.post('/api/auth/signup', { accept_terms: true, name, email, password: 'password-123', ...extra });
   if (r.status !== 201) throw new Error('signup failed: ' + r.text);
   return c;
 }

@@ -23,9 +23,9 @@ test('a leader signs up, which creates their church with them as its leader and 
 
 test('a leader cannot take over a church that already exists, and must name one', async () => {
   const c = client(s.base);
-  const dup = await c.post('/api/auth/signup', { name: 'X', email: 'x1@example.com', password: 'password-123', role: 'leader', org_name: 'cornerstone safety team' });
+  const dup = await c.post('/api/auth/signup', { accept_terms: true, name: 'X', email: 'x1@example.com', password: 'password-123', role: 'leader', org_name: 'cornerstone safety team' });
   assert.equal(dup.status, 400); assert.match(dup.json.error, /already set up/);
-  const none = await c.post('/api/auth/signup', { name: 'X', email: 'x2@example.com', password: 'password-123', role: 'leader', org_name: '' });
+  const none = await c.post('/api/auth/signup', { accept_terms: true, name: 'X', email: 'x2@example.com', password: 'password-123', role: 'leader', org_name: '' });
   assert.equal(none.status, 400);
   assert.equal(s.db.prepare("SELECT COUNT(*) c FROM users WHERE email IN ('x1@example.com','x2@example.com')").get().c, 0, 'no half-made accounts');
 });

@@ -29,6 +29,9 @@ test('new participant: sign up with a church code, see empty progress, then see 
   await page.getByLabel('Password (8+ characters)').fill('a-good-password');
   await page.getByLabel('Church join code').fill(code.toLowerCase());
   await page.getByRole('button', { name: 'Create account' }).tap();
+  await page.getByText('Please agree to the Terms of Use').waitFor();
+  await page.getByLabel(/I agree to the Terms of Use/).check();
+  await page.getByRole('button', { name: 'Create account' }).tap();
   await page.getByRole('heading', { name: 'Tess Newcomer' }).waitFor();
   assert.match(await page.locator('main').innerText(), /Hilltop Baptist/);
   assert.match(await page.locator('main').innerText(), /No attempts yet/);

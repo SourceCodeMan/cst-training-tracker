@@ -192,3 +192,22 @@ body.kiosk table.board { font-size: 1.15rem; }
 .scan-table input.mini { width: 5.5rem; text-align: right; }
 .scan-table td.unsure input, .unsure-key { background: #fff4c2; border-color: #d9a400; }
 .unsure-key { padding: 0 .3rem; border: 1px solid #d9a400; border-radius: 4px; }
+
+/* Site footer and legal pages (C6 Enterprises LLC) */
+.site-foot { max-width: 1080px; margin: 3rem auto 1.5rem; padding: 1.2rem 1rem 0; border-top: 1px solid var(--line, #d8dee8); color: var(--muted, #5b6676); font-size: .92rem; text-align: center; }
+.site-foot p { margin: .3rem 0; }
+.site-foot nav { display: flex; flex-wrap: wrap; justify-content: center; gap: .2rem 1.2rem; margin: .4rem 0; }
+.site-foot a { display: inline-flex; align-items: center; min-height: 44px; }
+body.kiosk .site-foot { display: none; }
+.legal { max-width: 820px; margin: 1rem auto; line-height: 1.6; }
+.legal h1 { margin: .2rem 0 .6rem; }
+.legal h2 { font-size: 1.25rem; margin: 1.8rem 0 .5rem; }
+.legal h3 { font-size: 1.05rem; margin: 1rem 0 .3rem; }
+.legal-toc { background: var(--bg); border-radius: 10px; padding: .6rem 1.2rem; margin: 1rem 0; }
+.legal-toc h2 { font-size: 1rem; margin: .4rem 0; }
+.legal-toc ol { columns: 2; margin: 0; padding-left: 1.2rem; }
+@media (max-width: 640px) { .legal-toc ol { columns: 1; } }
+.legal-caps { font-size: .92rem; letter-spacing: .01em; }
+.terms-ok { display: flex; gap: .6rem; align-items: flex-start; margin: .8rem 0; font-size: .95rem; }
+.terms-ok input { width: 22px; height: 22px; margin-top: .15rem; flex: none; }
+.legal section { scroll-margin-top: 96px; }
