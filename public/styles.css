@@ -105,7 +105,7 @@ input.rawtime { font-size: 1.9rem; min-height: 64px; font-weight: 700; text-alig
 .picklist button { display: flex; justify-content: space-between; width: 100%; min-height: 56px; align-items: center; padding: 0 .9rem; border: 0; border-bottom: 1px solid var(--line); background: #fff; font: inherit; cursor: pointer; text-align: left; }
 .picklist button:active { background: #e8f0fb; } .picklist button .muted { font-size: .85rem; }
 .chip { display: inline-flex; align-items: center; gap: .6rem; background: #e8f0fb; border: 1px solid #b8cdea; border-radius: 999px; padding: .3rem .4rem .3rem 1rem; font-weight: 700; }
-.chip button { border: 0; background: #fff; border-radius: 999px; width: 36px; height: 36px; font-size: 1.1rem; cursor: pointer; }
+.chip button { border: 0; background: #fff; border-radius: 999px; width: 44px; height: 44px; font-size: 1.1rem; cursor: pointer; }
 .queue { background: #fff3cd; border: 1px solid #f0d98c; border-radius: var(--radius); padding: .6rem .9rem; margin-bottom: .8rem; display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
 tr.pending td { background: #fff8e1; }
 
@@ -172,3 +172,9 @@ body.kiosk table.board { font-size: 1.15rem; }
 .mk-price { margin: .8rem 0 .2rem; } .mk-price b { font-size: 2.6rem; }
 .mk-faq { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: .9rem 1.1rem; margin-bottom: .5rem; }
 .mk-faq summary { font-weight: 700; cursor: pointer; } .mk-faq p { margin: .6rem 0 0; color: var(--muted); }
+
+/* Paper sheet scan review */
+.scan-table input { min-height: 40px; padding: .3rem .4rem; }
+.scan-table input.mini { width: 5.5rem; text-align: right; }
+.scan-table td.unsure input, .unsure-key { background: #fff4c2; border-color: #d9a400; }
+.unsure-key { padding: 0 .3rem; border: 1px solid #d9a400; border-radius: 4px; }

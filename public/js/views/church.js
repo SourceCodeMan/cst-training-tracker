@@ -100,7 +100,28 @@ async function settings(area, org) {
     h('div', { class: 'card', style: 'margin-top:1rem' }, h('h3', null, 'Church admins'),
       h('table', { class: 'plain' }, h('tbody', null, d.admins.map((a) => h('tr', null, h('td', null, a.name), h('td', { class: 'muted' }, a.email), h('td', { class: 'right' }, h('button', { class: 'btn danger small', onclick: async () => { try { if (await confirmDialog(`Remove ${a.name} as an admin?`, 'Remove')) { await A.del(`/orgs/${org.id}/admins/${a.id}`); render(); } } catch (e) { toast(e.message, true); } } }, 'Remove')))))),
       h('div', { class: 'row', style: 'margin-top:.7rem' }, h('div', { class: 'grow' }, adminEmail), h('button', { class: 'btn', onclick: async () => { err.textContent = ''; try { await A.post(`/orgs/${org.id}/admins`, { email: adminEmail.value }); render(); } catch (e) { err.textContent = e.message; } } }, 'Add admin')), err),
-    h('div', { class: 'card', style: 'margin-top:1rem' }, h('h3', null, 'Plan'), h('p', null, `${b.plan} · ${b.status}`, ' · ', `${d.org.people}${b.seat_limit ? ' of ' + b.seat_limit : ''} people`), h('p', { class: 'muted small' }, 'Billing isn’t switched on yet. You won’t be charged during the trial.')));
+    await planCard(org, d));
+}
+
+const TIER_NAMES = { starter: 'Starter (up to 25)', team: 'Team (up to 100)', program: 'Program (unlimited)' };
+/** Plan and billing. Checkout and "Manage billing" go to Stripe's own hosted pages. */
+async function planCard(org, d) {
+  const b = d.org.billing;
+  let cfg = { enabled: false, tiers: [] };
+  try { cfg = await A.get('/billing/config'); } catch { /* offline: just show the plan */ }
+  const go = (path, body) => async (e) => {
+    e.currentTarget.disabled = true;
+    try { const r = await A.post(path, body); location.href = r.url; } catch (err) { toast(err.message, true); e.currentTarget.disabled = false; }
+  };
+  return h('div', { class: 'card', style: 'margin-top:1rem' },
+    h('h3', null, 'Plan', cfg.test_mode ? h('span', { class: 'badge warn', style: 'margin-left:.5rem' }, 'Stripe test mode') : ''),
+    h('p', null, `${b.plan_label} · ${b.status}`, ' · ', `${d.org.people}${b.seat_limit ? ' of ' + b.seat_limit : ''} people`, b.renews ? ` · renews ${fmtDate(b.renews.slice(0, 10))}` : ''),
+    cfg.enabled
+      ? h('div', null,
+        h('div', { class: 'row' }, ...cfg.tiers.map((t) => h('button', { class: 'btn secondary', onclick: go(`/orgs/${org.id}/billing/checkout`, { tier: t }) }, 'Choose ' + (TIER_NAMES[t] || t))),
+          ...(b.has_billing_account ? [h('button', { class: 'btn', onclick: go(`/orgs/${org.id}/billing/portal`) }, 'Manage billing')] : [])),
+        h('p', { class: 'muted small' }, 'Payment is handled on Stripe’s secure page. We never see card numbers.'))
+      : h('p', { class: 'muted small' }, 'Billing isn’t switched on yet. Everything is free for now.'));
 }
 
 // ---------------------------------------------------------------- Classes (schedule)

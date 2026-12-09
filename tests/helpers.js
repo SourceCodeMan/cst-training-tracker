@@ -44,4 +44,26 @@ async function loginAdmin(base) {
   if (r.status !== 200) throw new Error('admin login failed: ' + r.text);
   return c;
 }
-module.exports = { startServer, client, signup, loginAdmin };
+
+/** Runs can only be recorded for someone signed up for today's class. This signs the person up for an
+ *  all-day class today at their church (or at a "Test Range" church for Independent shooters). */
+function signUpToday(s, personId) {
+  const db = s.db;
+  const p = db.prepare('SELECT org_id FROM people WHERE id=?').get(personId); if (!p) return null;
+  let orgId = p.org_id;
+  if (!orgId) {
+    const t = db.prepare("SELECT id FROM orgs WHERE name='Test Range'").get();
+    orgId = t ? t.id : Number(db.prepare("INSERT INTO orgs (name,join_code) VALUES ('Test Range','TSTRNG')").run().lastInsertRowid);
+  }
+  const d = new Date(), ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const c = db.prepare("SELECT id FROM classes WHERE org_id=? AND on_date=? AND title='Test class'").get(orgId, ymd)
+    || { id: Number(db.prepare("INSERT INTO classes (org_id,title,on_date,start_time,end_time) VALUES (?,'Test class',?,'00:00','23:59')").run(orgId, ymd).lastInsertRowid) };
+  db.prepare('INSERT OR IGNORE INTO class_attendance (class_id,on_date,person_id) VALUES (?,?,?)').run(c.id, ymd, personId);
+  return c.id;
+}
+/** Record a run the way Range Entry does, after making sure the shooter is signed up for tonight. */
+function scoreRun(s, c, body) {
+  if (body && body.person_id) signUpToday(s, body.person_id);
+  return c.post('/api/admin/results', body);
+}
+module.exports = { startServer, client, signup, loginAdmin, signUpToday, scoreRun };

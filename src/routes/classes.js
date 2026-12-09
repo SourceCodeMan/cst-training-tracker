@@ -50,13 +50,20 @@ function windowFor(c, now) {
   };
 }
 
+/** In the active season (Jan 1 - Dec 31): on the roster, not archived, and their church (if any) not archived. */
+function inSeason(db, personId) {
+  const p = db.prepare('SELECT p.active,p.archived_at,o.archived_at AS org_archived FROM people p LEFT JOIN orgs o ON o.id=p.org_id WHERE p.id=?').get(personId);
+  return !!p && p.active === 1 && !p.archived_at && !p.org_archived;
+}
+const NOT_IN_SEASON = "Not on this season's roster. A church leader or the program admin can make them active again.";
+
 const classView = (c) => ({ id: c.id, org_id: c.org_id, org_name: c.org_name, title: c.title, weekday: c.weekday, on_date: c.on_date, start_time: c.start_time, end_time: c.end_time });
 
 module.exports = (ctx) => {
   const { db } = ctx;
   const now = () => (ctx.now ? ctx.now() : new Date());
   const r = express.Router();
-  const getClass = (id) => db.prepare('SELECT c.*,o.name AS org_name FROM classes c JOIN orgs o ON o.id=c.org_id WHERE c.id=?').get(id) || (() => { throw notFound('Class not found'); })();
+  const getClass = (id) => db.prepare('SELECT c.*,o.name AS org_name,o.archived_at AS org_archived FROM classes c JOIN orgs o ON o.id=c.org_id WHERE c.id=?').get(id) || (() => { throw notFound('Class not found'); })();
   const mustLead = (req, orgId) => { if (!isOrgAdmin(req.user, orgId)) throw forbidden('You are not an admin of this church'); };
   const attendees = (classId, ymd) => db.prepare(`SELECT a.person_id,a.signed_up_at,a.checked_in_at,p.name,o.name AS org_name
     FROM class_attendance a JOIN people p ON p.id=a.person_id LEFT JOIN orgs o ON o.id=p.org_id WHERE a.class_id=? AND a.on_date=? ORDER BY a.signed_up_at`).all(classId, ymd);
@@ -75,7 +82,9 @@ module.exports = (ctx) => {
 
   r.post('/orgs/:id/classes', requireUser, (req, res) => {
     const id = toId(req.params.id); mustLead(req, id);
-    if (!db.prepare('SELECT 1 FROM orgs WHERE id=?').get(id)) throw notFound('Church not found');
+    const org = db.prepare('SELECT archived_at FROM orgs WHERE id=?').get(id);
+    if (!org) throw notFound('Church not found');
+    if (org.archived_at) throw bad('This church is archived. Restore it before adding classes.');
     const title = str(req.body.title, 80) || 'Range class';
     const start = str(req.body.start_time, 5), end = str(req.body.end_time, 5);
     if (!TIME_RE.test(start) || !TIME_RE.test(end)) throw bad('Times must look like 18:00');
@@ -107,7 +116,7 @@ module.exports = (ctx) => {
     const person = req.user.person;
     if (!person || !person.org_id) return res.json({ classes: [] });
     const t = now();
-    const rows = db.prepare('SELECT c.*,o.name AS org_name FROM classes c JOIN orgs o ON o.id=c.org_id WHERE c.org_id=? AND c.active=1').all(person.org_id);
+    const rows = db.prepare('SELECT c.*,o.name AS org_name FROM classes c JOIN orgs o ON o.id=c.org_id WHERE c.org_id=? AND c.active=1 AND o.archived_at IS NULL').all(person.org_id);
     const out = rows.map((c) => {
       const next = nextDate(c, t); if (!next) return null;
       const mine = db.prepare('SELECT signed_up_at,checked_in_at FROM class_attendance WHERE class_id=? AND on_date=? AND person_id=?').get(c.id, next, person.id);
@@ -121,6 +130,8 @@ module.exports = (ctx) => {
     if (!person || person.org_id !== c.org_id) throw forbidden('This class is for another church');
     const t = now(), w = windowFor(c, t), today = localDate(t);
     const action = String(req.body.action || '');
+    if ((action === 'coming' || action === 'here') && !inSeason(db, person.id)) throw forbidden(NOT_IN_SEASON);
+    if (c.org_archived) throw bad('This church is archived');
     if (action === 'coming') {
       if (!w.canSignUp) throw bad(w.over ? 'This class is over for today' : 'Sign-up opens on the day of the class');
       db.prepare('INSERT OR IGNORE INTO class_attendance (class_id,on_date,person_id) VALUES (?,?,?)').run(c.id, today, person.id);
@@ -140,7 +151,7 @@ module.exports = (ctx) => {
   // ---- Range Entry: today's classes and who is there -------------------------
   r.get('/range/classes', requireScorer, (req, res) => {
     const t = now(), today = localDate(t);
-    const rows = db.prepare('SELECT c.*,o.name AS org_name FROM classes c JOIN orgs o ON o.id=c.org_id WHERE c.active=1').all().filter((c) => occursOn(c, today));
+    const rows = db.prepare('SELECT c.*,o.name AS org_name FROM classes c JOIN orgs o ON o.id=c.org_id WHERE c.active=1 AND o.archived_at IS NULL').all().filter((c) => occursOn(c, today));
     rows.sort((a, b) => a.start_time.localeCompare(b.start_time) || a.org_name.localeCompare(b.org_name));
     res.json({ today, classes: rows.map((c) => ({ ...classView(c), ...windowFor(c, t), people: attendees(c.id, today) })) });
   });
@@ -151,6 +162,8 @@ module.exports = (ctx) => {
     if (!occursOn(c, today)) throw bad('This class is not on today');
     const pid = toId(req.body.person_id);
     if (!db.prepare('SELECT 1 FROM people WHERE id=?').get(pid)) throw notFound('Person not found');
+    if (!req.body.undo && !inSeason(db, pid)) throw forbidden(NOT_IN_SEASON);
+    if (c.org_archived) throw bad('This church is archived');
     if (req.body.undo) {
       db.prepare('UPDATE class_attendance SET checked_in_at=NULL,checked_in_by=NULL WHERE class_id=? AND on_date=? AND person_id=?').run(c.id, today, pid);
     } else {
@@ -162,4 +175,4 @@ module.exports = (ctx) => {
 
   return r;
 };
-module.exports.helpers = { occursOn, nextDate, windowFor, localDate };
+module.exports.helpers = { occursOn, nextDate, windowFor, localDate, inSeason, NOT_IN_SEASON };

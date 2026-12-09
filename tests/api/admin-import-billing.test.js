@@ -1,7 +1,7 @@
 'use strict';
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startServer, signup, loginAdmin } = require('../helpers');
+const { startServer, signup, loginAdmin, scoreRun } = require('../helpers');
 const { writeZip } = require('../../src/practiscore');
 
 let s, admin;
@@ -101,7 +101,7 @@ test('imports are admin-only', async () => {
 test('merge moves scores and goals from a duplicate into the keeper', async () => {
   const keep = (await admin.post('/api/admin/people', { name: 'Keeper' })).json.id;
   const dupe = (await admin.post('/api/admin/people', { name: 'Keeper (dup)', email: 'dup@example.com' })).json.id;
-  await admin.post('/api/admin/results', { person_id: dupe, item_key: 'a2', raw_time: 44 });
+  await scoreRun(s, admin, { person_id: dupe, item_key: 'a2', raw_time: 44 });
   assert.equal((await admin.post(`/api/admin/people/${dupe}/merge`, { into: keep })).status, 200);
   const board = (await admin.get('/api/board')).json.rows;
   assert.equal(board.find((r) => r.name === 'Keeper').cells.a2.best.value, 44);
@@ -131,7 +131,7 @@ test('settings validation, items editing and audit log', async () => {
   assert.equal((await admin.put('/api/admin/settings', { board_visibility: 'everyone' })).status, 400);
   assert.equal((await admin.put('/api/admin/settings', { procedural_seconds: 5 })).status, 200);
   const p = (await admin.post('/api/admin/people', { name: 'Sec Test' })).json.id;
-  const r = await admin.post('/api/admin/results', { person_id: p, item_key: 'a2', raw_time: 30, procedurals: 1 });
+  const r = await scoreRun(s, admin, { person_id: p, item_key: 'a2', raw_time: 30, procedurals: 1 });
   assert.equal(r.json.result.value, 35, 'uses the configured procedural penalty');
   await admin.put('/api/admin/settings', { procedural_seconds: 3 });
   assert.equal((await admin.patch('/api/admin/items/a2', { pass_value: 40 })).status, 200);

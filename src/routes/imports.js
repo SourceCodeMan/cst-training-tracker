@@ -2,10 +2,11 @@
 const express = require('express');
 const { requireAdmin } = require('../auth');
 const { bad, audit, scoringCfg, ApiError, randomCode } = require('../http');
-const { parsePsc, parseRosterCsv, parseResultsCsv, guessItemKey, matchPerson, normName } = require('../practiscore');
+const { parsePsc, parseRosterCsv, parseResultsCsv, guessItemKey, matchPerson, normName, csvCell } = require('../practiscore');
 const { computeFinal } = require('../scoring');
 const { tx } = require('../db');
 const billing = require('../billing');
+const { MEDIA } = require('../sheetScan');
 
 /** PractiScore dates look like '2014-04-28 02:32:26.183' (iOS adds stray spaces); CSV dates like 7/15/2026. */
 function toSqlDate(v) {
@@ -17,10 +18,49 @@ function toSqlDate(v) {
   return null;
 }
 
+/** Rows in the results-import CSV format; "check" lists what to look at before importing. */
+function scanCsv(rows, date) {
+  const head = ['name', 'church', 'course', 'raw_time', 'procedurals', 'points_down', 'date', 'check'];
+  const lines = rows.map((r) => [r.name, r.church, r.course, r.raw_time ?? '', r.procedurals ?? '', r.points_down ?? '', date,
+    [...r.unsure.map((u) => 'unsure ' + u.replace('_', ' ')), ...(r.on_roster ? [] : ['not on roster']), r.note].filter(Boolean).join('; ')].map(csvCell).join(','));
+  return [head.join(','), ...lines].join('\r\n') + '\r\n';
+}
+
 module.exports = (ctx) => {
   const { db } = ctx;
   const r = express.Router();
   r.use(requireAdmin);
+
+  // ---- Paper score sheet photo -> rows to check (nothing is saved) ----------
+  // POST { image (base64), media_type }. Returns rows plus a CSV in the results-import format.
+  r.post('/scan', async (req, res, next) => {
+    try {
+      const reader = ctx.sheetReader;
+      if (!reader || !reader.enabled) throw bad('Reading photos is not switched on yet. The server needs an Anthropic API key (ANTHROPIC_API_KEY).');
+      const image = String(req.body.image || '').replace(/^data:[^,]*,/, '');
+      if (!image) throw bad('Choose a photo of the sheet');
+      if (!MEDIA.includes(String(req.body.media_type || 'image/jpeg'))) throw bad('Send a JPEG, PNG, WebP or GIF photo');
+      if (image.length > 7_000_000) throw bad('That photo is too big. Try again; the page shrinks photos before sending.');
+      const items = timeItems();
+      const roster = db.prepare('SELECT p.name,o.name AS org FROM people p LEFT JOIN orgs o ON o.id=p.org_id WHERE p.active=1 ORDER BY p.name').all();
+      let out;
+      try { out = await reader.read(image, String(req.body.media_type || 'image/jpeg'), { courses: items.map((i) => i.name), roster: roster.map((p) => p.org ? `${p.name} (${p.org})` : p.name) }); }
+      catch (e) { throw new ApiError(e.status === 401 ? 503 : 502, e.status === 401 ? 'The Anthropic API key was not accepted.' : e.message || 'Could not read the photo'); }
+      const people = db.prepare('SELECT id,name,email FROM people WHERE active=1').all();
+      const rows = (out.rows || []).map((row) => {
+        const key = guessItemKey(row.course || '', items);
+        const it = items.find((i) => i.key === key);
+        const unsure = new Set(row.unsure || []);
+        if (row.course && !it) unsure.add('course');
+        const m = matchPerson(people, { name: row.name });
+        return { name: row.name || '', church: row.church || '', course: it ? it.name : (row.course || ''), raw_time: row.raw_time, procedurals: row.procedurals, points_down: row.points_down,
+          unsure: [...unsure], on_roster: !!m.person, note: row.note || '' };
+      });
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(out.evening_date || '') ? out.evening_date : '';
+      audit(db, req.user, 'import.scan', `${rows.length} rows`);
+      res.json({ evening_date: date, layout: out.layout, notes: out.notes || '', rows, csv: scanCsv(rows, date) });
+    } catch (e) { next(e); }
+  });
 
   const timeItems = () => db.prepare("SELECT * FROM items WHERE kind='time' AND active=1 ORDER BY sort_order").all();
 

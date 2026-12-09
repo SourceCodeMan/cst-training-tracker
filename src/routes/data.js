@@ -68,6 +68,7 @@ module.exports = (ctx) => {
     if (req.body.org_id !== undefined) {
       if (!(req.user.is_admin || p.user_id === req.user.id)) throw forbidden('Only the shooter or a program admin can change their church');
       orgId = req.body.org_id === null || req.body.org_id === '' ? null : getOrg(toId(req.body.org_id)).id;
+      if (orgId && orgId !== p.org_id && getOrg(orgId).archived_at) throw bad('That church is no longer active');
       if (orgId && orgId !== p.org_id) { const gate = billing.canAddPeople(db, orgId); if (!gate.ok) throw bad(gate.reason); }
     }
     db.prepare('UPDATE people SET name=?,email=?,cwp_exp=?,org_id=? WHERE id=?').run(name, email, cwp, orgId, p.id);
@@ -76,7 +77,7 @@ module.exports = (ctx) => {
   });
 
   // Church names for the "My church" picker in Edit profile.
-  r.get('/churches', requireUser, (_req, res) => res.json({ orgs: db.prepare('SELECT id,name FROM orgs ORDER BY name').all() }));
+  r.get('/churches', requireUser, (_req, res) => res.json({ orgs: db.prepare('SELECT id,name FROM orgs WHERE archived_at IS NULL ORDER BY name').all() }));
 
   function validateGoal(item, body) {
     if (body.value == null || body.value === '') return null;
@@ -106,8 +107,9 @@ module.exports = (ctx) => {
   // ---- Churches the caller can manage -----------------------------------
   const orgView = (o, withSecrets) => {
     const acct = billing.getAccount(db, 'org', o.id);
-    return { id: o.id, name: o.name, people: billing.seatUsage(db, o.id), join_code: withSecrets ? o.join_code : undefined, logo_url: logoUrl(o.id),
-      billing: { plan: acct.plan, status: acct.status, seat_limit: acct.seat_limit ?? billing.PLANS[acct.plan]?.seatLimit ?? null } };
+    return { id: o.id, name: o.name, people: billing.seatUsage(db, o.id), join_code: withSecrets ? o.join_code : undefined, logo_url: logoUrl(o.id), archived_at: o.archived_at || null,
+      billing: { plan: acct.plan, plan_label: billing.PLANS[acct.plan]?.label || acct.plan, status: acct.status, seat_limit: acct.seat_limit ?? billing.PLANS[acct.plan]?.seatLimit ?? null,
+        has_billing_account: !!acct.provider_customer_id, renews: acct.current_period_end || null } };
   };
 
   r.get('/orgs', requireUser, (req, res) => {

@@ -3,12 +3,15 @@ const path = require('node:path');
 const express = require('express');
 const { sessionMiddleware, rateLimiter } = require('./auth');
 const { ApiError } = require('./http');
+const { makeStripe } = require('./stripe');
+const { makeSheetReader } = require('./sheetScan');
+const billingRoutes = require('./routes/billing');
 
-function createApp({ db, secureCookies = false, now = null } = {}) {
+function createApp({ db, secureCookies = false, now = null, stripe = null, sheetReader = null } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  const ctx = { db, secureCookies, now, loginLimiter: rateLimiter({ max: 10, windowMs: 15 * 60 * 1000 }), signupLimiter: rateLimiter({ max: 20, windowMs: 60 * 60 * 1000 }) };
+  const ctx = { db, secureCookies, now, stripe: stripe || makeStripe(), sheetReader: sheetReader || makeSheetReader(), loginLimiter: rateLimiter({ max: 10, windowMs: 15 * 60 * 1000 }), signupLimiter: rateLimiter({ max: 20, windowMs: 60 * 60 * 1000 }) };
   app.locals.ctx = ctx;
 
   app.use((req, res, next) => {
@@ -19,6 +22,9 @@ function createApp({ db, secureCookies = false, now = null } = {}) {
     });
     next();
   });
+
+  // Stripe signs the raw request body, so its webhook is read before JSON parsing.
+  app.post('/api/stripe/webhook', ...billingRoutes.webhook(ctx));
 
   // The PractiScore upload is base64 in JSON, so that route gets a bigger limit.
   app.use('/api/admin/import', express.json({ limit: '40mb' }));
@@ -44,6 +50,7 @@ function createApp({ db, secureCookies = false, now = null } = {}) {
   app.use('/api/admin', require('./routes/admin')(ctx));
   app.use('/api/admin/import', require('./routes/imports')(ctx));
   app.use('/api', require('./routes/classes')(ctx));
+  app.use('/api', billingRoutes.routes(ctx));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
   app.get('/healthz', (_req, res) => { db.prepare('SELECT 1').get(); res.json({ ok: true }); });
@@ -51,7 +58,7 @@ function createApp({ db, secureCookies = false, now = null } = {}) {
 
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, _next) => {
-    if (err instanceof ApiError) return res.status(err.status).json({ error: err.message });
+    if (err instanceof ApiError) return res.status(err.status).json({ error: err.message, ...(err.extra || {}) });
     if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Upload too large' });
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
     if (err && /UNIQUE constraint failed/.test(err.message)) return res.status(409).json({ error: 'That already exists' });

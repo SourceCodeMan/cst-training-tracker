@@ -111,6 +111,7 @@ function sortRows(rows, items, sortKey, dir = 'asc') {
   const item = items.find((i) => i.key === sortKey);
   const sign = dir === 'desc' ? -1 : 1;
   const nameCmp = (a, b) => a.name.localeCompare(b.name);
+  if (sortKey === 'cwp') return [...rows].sort((a, b) => (!a.cwp_exp ? 1 : 0) - (!b.cwp_exp ? 1 : 0) || sign * String(a.cwp_exp || '').localeCompare(String(b.cwp_exp || '')) || nameCmp(a, b)); // soonest expiry first, blanks last
   if (sortKey === 'org') return [...rows].sort((a, b) => sign * (a.org_name || '\uffff').localeCompare(b.org_name || '\uffff') || nameCmp(a, b));
   if (!item) return [...rows].sort((a, b) => sign * nameCmp(a, b));
   return [...rows].sort((a, b) => {

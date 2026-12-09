@@ -1,7 +1,7 @@
 'use strict';
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startServer, client, signup, loginAdmin } = require('../helpers');
+const { startServer, client, signup, loginAdmin, scoreRun } = require('../helpers');
 const { writeZip } = require('../../src/practiscore');
 
 let s, admin, orgId, joinCode;
@@ -22,11 +22,11 @@ test('range officer can record and see range data but nothing else in admin', as
   const ro = await signup(s.base, 'Rita Range', 'ro@example.com');
   const shooter = await signup(s.base, 'Sam Shooter', 'sam@example.com');
   const samId = await pidOf(shooter);
-  assert.equal((await ro.post('/api/admin/results', { person_id: samId, item_key: 'a2', raw_time: 50 })).status, 403, 'not a scorer yet');
+  assert.equal((await scoreRun(s, ro, { person_id: samId, item_key: 'a2', raw_time: 50 })).status, 403, 'not a scorer yet');
   await admin.patch(`/api/admin/users/${await uid('ro@example.com')}`, { is_scorer: true });
   assert.equal((await ro.get('/api/auth/me')).json.user.roles.scorer, true);
 
-  const mine = await ro.post('/api/admin/results', { person_id: samId, item_key: 'a2', raw_time: 50 });
+  const mine = await scoreRun(s, ro, { person_id: samId, item_key: 'a2', raw_time: 50 });
   assert.equal(mine.status, 201);
   for (const p of ['/api/admin/people', '/api/admin/items', '/api/admin/settings', '/api/admin/orgs-list', '/api/admin/results']) assert.equal((await ro.get(p)).status, 200, p);
   assert.equal((await ro.post('/api/admin/people', { name: 'Walk On' })).status, 201);
@@ -37,7 +37,7 @@ test('range officer can record and see range data but nothing else in admin', as
 
   // own runs editable, others' not
   assert.equal((await ro.patch(`/api/admin/results/${mine.json.result.id}`, { raw_time: 48 })).status, 200);
-  const adminRun = (await admin.post('/api/admin/results', { person_id: samId, item_key: 'a3', raw_time: 60 })).json.result.id;
+  const adminRun = (await scoreRun(s, admin, { person_id: samId, item_key: 'a3', raw_time: 60 })).json.result.id;
   assert.equal((await ro.patch(`/api/admin/results/${adminRun}`, { raw_time: 1 })).status, 403);
   assert.equal((await ro.del(`/api/admin/results/${adminRun}`)).status, 403);
   assert.equal((await ro.del(`/api/admin/results/${mine.json.result.id}`)).status, 200);
@@ -95,7 +95,7 @@ test('participant can join a church later with its code, once', async () => {
 test('deleting an account keeps the training records', async () => {
   const c = await signup(s.base, 'Leaver', 'leaver@example.com');
   const pid = await pidOf(c);
-  await admin.post('/api/admin/results', { person_id: pid, item_key: 'a2', raw_time: 44 });
+  await scoreRun(s, admin, { person_id: pid, item_key: 'a2', raw_time: 44 });
   assert.equal((await c.post('/api/auth/delete-account', { password: 'wrong' })).status, 400);
   assert.equal((await c.post('/api/auth/delete-account', { password: 'password-123' })).status, 200);
   assert.equal((await c.get('/api/auth/me')).json.user, null);
@@ -121,7 +121,7 @@ test('board and person pages are per season; "all" spans seasons', async () => {
   const pid = await pidOf(c);
   const last = YEAR - 1;
   s.db.prepare(`INSERT INTO results (person_id,item_key,value,source,recorded_at) VALUES (?,?,?,?,?)`).run(pid, 'a2', 35, 'manual', `${last}-06-01 12:00:00`);
-  await admin.post('/api/admin/results', { person_id: pid, item_key: 'a2', raw_time: 45 });
+  await scoreRun(s, admin, { person_id: pid, item_key: 'a2', raw_time: 45 });
   const row = async (q) => (await admin.get(`/api/board?org=${orgId}${q}`)).json.rows.find((r) => r.id === pid).cells.a2;
   assert.equal((await row('')).best.value, 45, 'defaults to this season');
   assert.equal((await row(`&season=${last}`)).best.value, 35);

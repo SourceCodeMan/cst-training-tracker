@@ -47,7 +47,7 @@ module.exports = (ctx) => {
     let claimPerson = null, org = null, warning = null;
     if (code) {
       claimPerson = db.prepare('SELECT * FROM people WHERE claim_code=? AND user_id IS NULL').get(code) || null;
-      if (!claimPerson) org = db.prepare('SELECT * FROM orgs WHERE join_code=?').get(code) || null;
+      if (!claimPerson) org = db.prepare('SELECT * FROM orgs WHERE join_code=? AND archived_at IS NULL').get(code) || null;
       if (!claimPerson && !org) throw bad('That code was not recognised. Check it, or leave it blank to join later.');
     }
     const userId = tx(db, () => {
@@ -146,7 +146,7 @@ module.exports = (ctx) => {
     const person = req.user.person;
     if (!person) throw bad('Add yourself as a participant first');
     if (person.org_id) throw bad('You are already on a church roster. Ask the program admin to move you.');
-    const org = db.prepare('SELECT * FROM orgs WHERE join_code=?').get(code);
+    const org = db.prepare('SELECT * FROM orgs WHERE join_code=? AND archived_at IS NULL').get(code);
     if (!org) throw bad('That join code was not recognised');
     const gate = billing.canAddPeople(db, org.id);
     if (!gate.ok) throw bad(gate.reason);

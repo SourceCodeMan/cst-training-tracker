@@ -97,7 +97,8 @@ function editProfile(p, done) {
   const canSetChurch = state.me.roles.admin || (state.me.person && state.me.person.id === p.id);
   const curOrg = p.org ? String(p.org.id) : '';
   const church = canSetChurch && h('select', { 'aria-label': 'Church' }, h('option', { value: '' }, 'Independent (no church)'), p.org && h('option', { value: curOrg, selected: true }, p.org.name));
-  if (church) A.get('/churches').then(({ orgs }) => { church.replaceChildren(h('option', { value: '' }, 'Independent (no church)'), ...orgs.map((o) => h('option', { value: String(o.id), selected: String(o.id) === curOrg }, o.name))); }).catch(() => {});
+  if (church) A.get('/churches').then(({ orgs }) => { church.replaceChildren(h('option', { value: '' }, 'Independent (no church)'), ...orgs.map((o) => h('option', { value: String(o.id), selected: String(o.id) === curOrg }, o.name)),
+    ...(curOrg && !orgs.some((o) => String(o.id) === curOrg) ? [h('option', { value: curOrg, selected: true }, 'Current church (archived)')] : [])); }).catch(() => {});
   import('../util.js').then(({ modal }) => modal('Edit profile', h('div', null,
     h('label', { class: 'field' }, h('span', null, 'Name'), name), h('label', { class: 'field' }, h('span', null, 'Email'), email),
     church && h('label', { class: 'field' }, h('span', null, 'Church'), church),

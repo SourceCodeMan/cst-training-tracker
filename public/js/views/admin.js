@@ -18,19 +18,20 @@ const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toas
 
 // ---------------------------------------------------------------- People
 async function people(area) {
-  const orgs = (await A.get('/orgs')).orgs;
+  const allOrgs = (await A.get('/orgs')).orgs, orgs = allOrgs.filter((o) => !o.archived_at);
   let q = '', org = '', permits = false;
   const list = h('div');
   async function load() {
     const d = await A.get(`/admin/people?q=${encodeURIComponent(q)}${org ? '&org=' + org : ''}&all=1${permits ? '&permits=1' : ''}`);
     clear(list).append(h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Church', 'Email', 'SC CWP', 'Account', ''].map((t) => h('th', null, t)))),
       h('tbody', null, d.people.map((p) => h('tr', { style: p.active ? '' : 'opacity:.5' },
-        h('td', null, h('a', { href: '#/person/' + p.id }, p.name), !p.active && h('span', { class: 'badge' }, 'inactive')),
-        h('td', null, h('select', { 'aria-label': `Church for ${p.name}`, style: 'min-height:44px', onchange: guard(async (e) => { await A.patch('/admin/people/' + p.id, { org_id: e.target.value || null }); toast('Moved'); }) }, h('option', { value: '' }, 'Independent'), orgs.map((o) => h('option', { value: o.id, selected: o.id === p.org_id }, o.name)))),
+        h('td', null, h('a', { href: '#/person/' + p.id }, p.name), !p.active && h('span', { class: 'badge', title: p.archived_at ? `Archived ${fmtDate(p.archived_at.slice(0, 10))}. Kept for 5 years.` : '' }, 'archived')),
+        h('td', null, h('select', { 'aria-label': `Church for ${p.name}`, style: 'min-height:44px', onchange: guard(async (e) => { await A.patch('/admin/people/' + p.id, { org_id: e.target.value || null }); toast('Moved'); }) }, h('option', { value: '' }, 'Independent'), allOrgs.filter((o) => !o.archived_at || o.id === p.org_id).map((o) => h('option', { value: o.id, selected: o.id === p.org_id }, o.archived_at ? `${o.name} (archived)` : o.name)))),
         h('td', { class: 'muted' }, p.email || ''), h('td', null, fmtDate(p.cwp_exp), ' ', p.cwp_status === 'expired' ? h('span', { class: 'badge warn' }, 'expired') : p.cwp_status === 'expiring' ? h('span', { class: 'badge warn' }, 'expires soon') : ''), h('td', null, p.has_account ? h('span', { class: 'badge ok' }, 'Yes') : ''),
         h('td', { class: 'right nowrap' }, h('button', { class: 'btn secondary small', onclick: () => mergeDialog(p, d.people) }, 'Merge'), ' ', h('button', { class: 'btn secondary small', onclick: () => linkDialog(p) }, 'Link account'), ' ',
-          h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.patch('/admin/people/' + p.id, { active: !p.active }); load(); }) }, p.active ? 'Deactivate' : 'Activate'), ' ',
-          h('button', { class: 'btn danger small', onclick: guard(async () => { if (await confirmDialog(`Permanently delete ${p.name} and all their scores?`)) { await A.del('/admin/people/' + p.id); toast('Deleted'); load(); } }) }, 'Delete'))))))),
+          p.active
+            ? h('button', { class: 'btn danger small', onclick: guard(async () => { if (await confirmDialog(`Archive ${p.name}? They come off the roster and can't sign up for classes. Their scores and history are kept for 5 years, and you can restore them any time.`, 'Archive')) { const r = await A.del('/admin/people/' + p.id); toast(r.deleted ? 'Removed (no history to keep)' : 'Archived. Kept for 5 years'); load(); } }) }, 'Archive')
+            : h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.patch('/admin/people/' + p.id, { active: true }); toast('Restored'); load(); }) }, 'Restore'))))))),
       h('p', { class: 'muted small' }, `${d.people.length} shown`));
   }
   const name = h('input', { placeholder: 'Full name', 'aria-label': 'New person name' }), nOrg = h('select', { 'aria-label': 'New person church' }, h('option', { value: '' }, 'Independent'), orgs.map((o) => h('option', { value: o.id }, o.name)));
@@ -51,18 +52,22 @@ function linkDialog(p) {
 
 // ---------------------------------------------------------------- Churches
 async function churches(area) {
-  const orgs = (await A.get('/orgs')).orgs;
+  const orgs = (await A.get('/orgs')).orgs.sort((a, b) => Number(!!a.archived_at) - Number(!!b.archived_at));
   const name = h('input', { placeholder: 'Church or business name', 'aria-label': 'New church name' });
   area.append(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, name), h('button', { class: 'btn', onclick: guard(async () => { await A.post('/admin/orgs', { name: name.value }); toast('Created'); reload(); }) }, 'Add church'))),
     h('div', { class: 'card', style: 'padding:0;overflow:auto;margin-top:1rem' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'People', 'Join code', ''].map((t) => h('th', null, t)))),
-      h('tbody', null, orgs.map((o) => h('tr', null, h('td', null, h('a', { href: '#/church/' + o.id }, o.name)), h('td', null, o.people), h('td', null, h('strong', { style: 'letter-spacing:.1em' }, o.join_code)),
-        h('td', { class: 'right' }, h('button', { class: 'btn danger small', onclick: guard(async () => { if (await confirmDialog(`Delete ${o.name}? People and scores are kept and become Independent.`)) { await A.del('/admin/orgs/' + o.id); reload(); } }) }, 'Delete'))))))));
+      h('tbody', null, orgs.map((o) => h('tr', { style: o.archived_at ? 'opacity:.55' : '' }, h('td', null, h('a', { href: '#/church/' + o.id }, o.name), o.archived_at ? h('span', { class: 'badge', title: `Archived ${fmtDate(o.archived_at.slice(0, 10))}. Kept for 5 years.` }, 'archived') : ''), h('td', null, o.people), h('td', null, o.archived_at ? '' : h('strong', { style: 'letter-spacing:.1em' }, o.join_code)),
+        h('td', { class: 'right' }, o.archived_at
+          ? h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/orgs/${o.id}/restore`); toast('Restored'); reload(); }) }, 'Restore')
+          : h('button', { class: 'btn danger small', onclick: guard(async () => { if (await confirmDialog(`Archive ${o.name}? Use this when a church stops attending. Its people, scores and classes are kept for 5 years and you can restore it any time. Its join code stops working and it drops off the boards.`, 'Archive')) { const r = await A.del('/admin/orgs/' + o.id); toast(r.deleted ? 'Removed (nothing to keep)' : 'Archived. Kept for 5 years'); reload(); } }) }, 'Archive'))))))));
 }
 
 // ---------------------------------------------------------------- Users
 async function users(area) {
   const [{ users }, { orgs }] = await Promise.all([A.get('/admin/users'), A.get('/orgs')]);
-  const toggle = (u, field, label) => h('input', { type: 'checkbox', checked: u[field], 'aria-label': `${u.name} ${label}`, onchange: async (e) => {
+  const toggle = (u, field, label) => (field === 'is_admin' && u.id === state.me.id)
+    ? h('input', { type: 'checkbox', checked: true, disabled: true, 'aria-label': `${u.name} ${label} (you)`, title: 'You can\u2019t remove your own admin role. Another program admin can.' })
+    : h('input', { type: 'checkbox', checked: u[field], 'aria-label': `${u.name} ${label}`, onchange: async (e) => {
     try { await A.patch('/admin/users/' + u.id, { [field]: e.target.checked }); toast('Saved'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message, true); }
   } });
   area.append(h('p', { class: 'muted' }, 'A person can be a participant, a church admin for several churches, a range officer and a program admin all at once. Range officers can use Range Entry but nothing else in Admin.'),
@@ -157,7 +162,79 @@ async function importer(area) {
     h('div', { class: 'card', style: 'margin-top:1rem' }, h('h2', { style: 'margin-top:0' }, '2. Results from PractiScore or CSV'),
       h('p', { class: 'muted' }, 'In PractiScore, export the match as a .psc file and upload it here. Stage times are summed and procedurals counted; the final score uses your Settings. People are matched to the roster by email, then name. Importing the same file twice never duplicates.'),
       h('label', { class: 'field' }, h('span', null, 'PractiScore match file (.psc)'), pscFile), h('p', { class: 'muted small' }, '— or paste / upload a results CSV (columns: name, course, raw_time, procedurals, points_down) —'), file(resTxt), resTxt,
-      h('div', { class: 'row', style: 'margin-top:.6rem' }, h('button', { class: 'btn secondary', onclick: guard(() => { pscData = null; return previewResults(false); }) }, 'Preview CSV')), resOut));
+      h('div', { class: 'notice', style: 'margin-top:.6rem' }, h('a', { class: 'btn secondary small', href: '/results-template.csv', download: 'results-template.csv' }, 'Download results template CSV')),
+      h('div', { class: 'row', style: 'margin-top:.6rem' }, h('button', { class: 'btn secondary', onclick: guard(() => { pscData = null; return previewResults(false); }) }, 'Preview CSV')), resOut),
+    scanCard((csv) => { pscData = null; resTxt.value = csv; resTxt.scrollIntoView({ block: 'center' }); toast('Combined sheets copied into the results box. Press Preview CSV.'); }));
+}
+
+// ---------------------------------------------------------------- Paper sheet photo -> spreadsheet
+// Backup for a night when the app can't be used: photograph the clipboard sheet, check what was read,
+// download it as a spreadsheet, combine the sheets, then import through "Results from CSV" above.
+const SCAN_KEY = 'cst_scan_sheets_v1';
+const SCAN_COLS = ['name', 'church', 'course', 'raw_time', 'procedurals', 'points_down', 'date', 'check'];
+const csvCellJs = (v) => { const t = v == null ? '' : String(v); return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+const toCsv = (rows) => [SCAN_COLS.join(','), ...rows.map((r) => SCAN_COLS.map((k) => csvCellJs(r[k])).join(','))].join('\r\n') + '\r\n';
+function downloadText(name, text) {
+  const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: name });
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+}
+/** Shrink a phone photo to at most 2000px on the long side, as JPEG, so it uploads quickly. */
+async function photoForUpload(file) {
+  if (!/^image\//.test(file.type)) throw new Error('Choose a photo (JPEG, PNG or HEIC from the phone camera)');
+  const img = await createImageBitmap(file);
+  const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return { image: c.toDataURL('image/jpeg', 0.85).split(',')[1], media_type: 'image/jpeg' };
+}
+function scanCard(useCombined) {
+  const loadSheets = () => { try { return JSON.parse(localStorage.getItem(SCAN_KEY) || '[]'); } catch { return []; } };
+  const saveSheets = (x) => localStorage.setItem(SCAN_KEY, JSON.stringify(x));
+  const out = h('div'), combined = h('div');
+  const status = h('p', { class: 'muted small', role: 'status' });
+  function drawCombined() {
+    const sheets = loadSheets(); clear(combined);
+    if (!sheets.length) return;
+    const all = sheets.flatMap((x) => x.rows);
+    combined.append(h('div', { class: 'notice', style: 'margin-top:1rem' },
+      h('strong', null, `${sheets.length} sheet${sheets.length > 1 ? 's' : ''} kept, ${all.length} runs: `), sheets.map((x) => x.label).join(', '),
+      h('div', { class: 'row', style: 'margin-top:.6rem' },
+        h('button', { class: 'btn secondary small', onclick: () => downloadText('combined-sheets.csv', toCsv(all)) }, 'Download combined CSV'),
+        h('button', { class: 'btn small', onclick: () => useCombined(toCsv(all)) }, 'Put combined runs in the results box'),
+        h('button', { class: 'btn danger small', onclick: guard(async () => { if (await confirmDialog('Clear the kept sheets from this browser? Downloaded files are not affected.', 'Clear')) { saveSheets([]); drawCombined(); } }) }, 'Clear kept sheets'))));
+  }
+  function drawSheet(res, label) {
+    const rows = res.rows.map((r) => ({ ...r, date: res.evening_date, check: [...r.unsure.map((u) => 'unsure ' + u.replace('_', ' ')), ...(r.on_roster ? [] : ['not on roster']), r.note].filter(Boolean).join('; ') }));
+    const cell = (r, k, cls) => h('td', { class: (cls || '') + (r.unsure.includes(k) ? ' unsure' : ''), title: r.unsure.includes(k) ? 'Could not read this clearly. Check it against the sheet.' : '' },
+      h('input', { value: r[k] ?? '', 'aria-label': `${k.replace('_', ' ')} for ${r.name || 'row'}`, class: k === 'name' || k === 'church' || k === 'course' ? '' : 'mini', oninput: (e) => { r[k] = e.target.value; } }));
+    const date = h('input', { type: 'date', value: res.evening_date || '', 'aria-label': 'Date of the sheet', oninput: (e) => { rows.forEach((r) => { r.date = e.target.value; }); } });
+    clear(out).append(
+      h('h3', null, label),
+      res.notes ? h('p', { class: 'muted' }, res.notes) : '',
+      h('div', { class: 'row' }, h('label', { class: 'field' }, h('span', null, 'Evening of'), date)),
+      h('p', { class: 'small' }, h('span', { class: 'unsure-key' }, 'Yellow'), ' cells were hard to read. ', h('span', { class: 'badge warn' }, 'not on roster'), ' means the name didn\u2019t match anyone; fix the spelling or add them first. Edit anything below before downloading.'),
+      h('div', { class: 'card', style: 'padding:0;overflow:auto;max-height:420px' }, h('table', { class: 'plain scan-table' },
+        h('thead', null, h('tr', null, ['Name', 'Church', 'Course', 'Raw', 'Proc', 'Pts down', ''].map((t) => h('th', null, t)))),
+        h('tbody', null, ...rows.map((r) => h('tr', null, cell(r, 'name'), cell(r, 'church'), cell(r, 'course'), cell(r, 'raw_time', 'r'), cell(r, 'procedurals', 'r'), cell(r, 'points_down', 'r'),
+          h('td', null, r.on_roster ? '' : h('span', { class: 'badge warn' }, 'not on roster'), r.note ? h('div', { class: 'muted small' }, r.note) : '')))))),
+      h('div', { class: 'row', style: 'margin-top:.7rem' },
+        h('button', { class: 'btn secondary', onclick: () => downloadText(`sheet-${rows[0]?.date || 'undated'}.csv`, toCsv(rows)) }, 'Download this sheet (CSV)'),
+        h('button', { class: 'btn', onclick: () => { const all = loadSheets(); all.push({ label, rows }); saveSheets(all); toast('Kept. Add the next sheet, or download the combined CSV.'); clear(out); drawCombined(); } }, 'Keep for the combined CSV')));
+  }
+  const pick = h('input', { type: 'file', accept: 'image/*', capture: 'environment', 'aria-label': 'Photo of a paper score sheet', onchange: guard(async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    status.textContent = 'Reading the sheet\u2026 this can take a minute.'; clear(out);
+    try {
+      const body = await photoForUpload(f);
+      const res = await A.post('/admin/import/scan', body);
+      status.textContent = res.rows.length ? `Read ${res.rows.length} run${res.rows.length > 1 ? 's' : ''}.` : 'No runs could be read from that photo.';
+      drawSheet(res, f.name || 'Sheet');
+    } catch (err) { status.textContent = ''; throw err; } finally { e.target.value = ''; }
+  }) });
+  drawCombined();
+  return h('div', { class: 'card', style: 'margin-top:1rem' }, h('h2', { style: 'margin-top:0' }, '3. Paper score sheet (photo)'),
+    h('p', { class: 'muted' }, 'For a night the app couldn\u2019t be used. Take a clear, flat photo of one evening\u2019s sheet. It is read into a spreadsheet for you to check; nothing is imported. Keep each sheet, download the combined CSV, then import it under \u201cResults from PractiScore or CSV\u201d above.'),
+    h('label', { class: 'field' }, h('span', null, 'Photo of the sheet'), pick), status, out, combined);
 }
 
 // ---------------------------------------------------------------- Settings

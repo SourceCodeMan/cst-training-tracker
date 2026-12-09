@@ -30,7 +30,7 @@ function permitInfo(db, cwp, today) {
 function loadBoard(db, { orgId = null, sort = 'a2', dir = 'asc', viewer = null, season = new Date().getUTCFullYear(), today } = {}) {
   const items = activeItems(db);
   const people = db.prepare(`SELECT p.id,p.user_id,p.name,p.org_id,o.name AS org_name,p.cwp_exp
-    FROM people p LEFT JOIN orgs o ON o.id=p.org_id WHERE p.active=1 ${orgId ? 'AND p.org_id=?' : ''}`).all(...(orgId ? [orgId] : []));
+    FROM people p LEFT JOIN orgs o ON o.id=p.org_id WHERE p.active=1 AND o.archived_at IS NULL ${orgId ? 'AND p.org_id=?' : ''}`).all(...(orgId ? [orgId] : []));
   const ids = people.map((p) => p.id);
   const ph = ids.map(() => '?').join(',') || 'NULL';
   const [sc, sp] = seasonClause(season);

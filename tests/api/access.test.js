@@ -2,7 +2,7 @@
 // The role/permission matrix. If you change who can see or edit what, this file must change too.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startServer, client, signup, loginAdmin } = require('../helpers');
+const { startServer, client, signup, loginAdmin, scoreRun } = require('../helpers');
 
 let s, admin, A, B, alice, bob, carol, orgA, orgB, aliceId, bobId, aAdmin;
 before(async () => {
@@ -20,8 +20,8 @@ before(async () => {
   await admin.post(`/api/admin/users/${uid}/org-admin`, { org_id: orgA });
   aliceId = (await alice.get('/api/auth/me')).json.user.person.id;
   bobId = (await bob.get('/api/auth/me')).json.user.person.id;
-  await admin.post('/api/admin/results', { person_id: aliceId, item_key: 'a2', raw_time: 40 });
-  await admin.post('/api/admin/results', { person_id: bobId, item_key: 'a2', raw_time: 50 });
+  await scoreRun(s, admin, { person_id: aliceId, item_key: 'a2', raw_time: 40 });
+  await scoreRun(s, admin, { person_id: bobId, item_key: 'a2', raw_time: 50 });
 });
 after(async () => { await s.close(); });
 
@@ -120,4 +120,16 @@ test('cannot demote the last admin; users can add themselves as a participant', 
   assert.equal(r.status, 201);
   assert.equal(r.json.user.roles.participant, true);
   assert.equal((await admin.post('/api/auth/participant', {})).status, 200, 'idempotent');
+});
+
+test('an admin cannot remove their own admin role, even when another admin exists', async () => {
+  const other = await signup(s.base, 'Second Admin', 'second-admin@example.com');
+  const otherId = (await admin.get('/api/admin/users')).json.users.find((u) => u.email === 'second-admin@example.com').id;
+  await admin.patch(`/api/admin/users/${otherId}`, { is_admin: true });
+  const me = (await admin.get('/api/auth/me')).json.user;
+  const self = await admin.patch(`/api/admin/users/${me.id}`, { is_admin: false });
+  assert.equal(self.status, 400);
+  assert.match(self.json.error, /own program admin role/);
+  assert.equal((await other.patch(`/api/admin/users/${otherId}`, { is_admin: false })).status, 400, 'the other admin cannot either');
+  assert.equal((await admin.patch(`/api/admin/users/${otherId}`, { is_admin: false })).status, 200, 'but one admin can demote another');
 });

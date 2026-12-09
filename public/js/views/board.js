@@ -19,7 +19,7 @@ export function boardTable(data, opts = {}) {
     return h('th', { class: cls, scope: 'col', 'aria-sort': active ? (opts.dir === 'desc' ? 'descending' : 'ascending') : 'none' },
       h('button', { type: 'button', onclick: () => opts.onSort && opts.onSort(key), title: 'Sort by ' + label }, label, active ? (opts.dir === 'desc' ? ' ▼' : ' ▲') : '', sub && h('small', null, sub)));
   };
-  const head = h('tr', null, th('Name', 'name', 'name th-info'), showOrg && th('Church', 'org', 'th-info'), showCwp && h('th', { class: 'th-info', scope: 'col' }, h('button', { type: 'button', style: 'cursor:default' }, 'SC CWP', h('small', null, 'expires'))),
+  const head = h('tr', null, th('Name', 'name', 'name th-info'), showOrg && th('Church', 'org', 'th-info'), showCwp && th('SC CWP', 'cwp', 'th-info', 'expires'),
     items.map((it) => th(it.name, it.key, groupClass(it.key), SUBTITLE[it.key])));
 
   const body = shown.map((r) => h('tr', { class: r.mine ? 'mine' : '' },
@@ -86,10 +86,11 @@ export function seasonPicker(data, onChange) {
 /** Big-screen board for a TV at the range: no controls, refreshes itself every minute. */
 export async function kioskBoard(el) {
   const wrap = h('div');
+  let sort = 'a2', dir = 'asc';
   const load = async () => {
-    const data = await A.get('/board?sort=a2&dir=asc');
+    const data = await A.get(`/board?sort=${encodeURIComponent(sort)}&dir=${dir}`);
     clear(wrap).append(h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:.5rem' }, h('h1', { style: 'margin:0' }, `${data.season} \u00B7 ${data.programName}`), h('span', { class: 'muted' }, 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))),
-      boardTable(data, { sort: 'a2', dir: 'asc' }), h('div', { style: 'margin-top:.5rem' }, legend()));
+      boardTable(data, { sort, dir, onSort: async (k) => { if (sort === k) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = k; dir = 'asc'; } await load(); } }), h('div', { style: 'margin-top:.5rem' }, legend()));
   };
   await load();
   const t = setInterval(() => { if (!wrap.isConnected) { clearInterval(t); return; } load().catch(() => {}); }, 60000);

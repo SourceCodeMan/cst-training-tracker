@@ -12,15 +12,17 @@
     "dev": "node --no-warnings --watch src/server.js",
     "seed:demo": "node scripts/seed-demo.js",
     "create-admin": "node scripts/create-admin.js",
-    "test": "npm run test:unit && npm run test:api && npm run test:e2e && npm run test:uat",
+    "test": "npm run test:unit && npm run test:api && npm run test:e2e && npm run test:uat && npm run test:buttons",
     "test:unit": "node --no-warnings --test \"tests/unit/*.test.js\"",
     "test:api": "node --no-warnings --test \"tests/api/*.test.js\"",
     "test:e2e": "node --no-warnings --test --test-concurrency=1 tests/e2e/flows.test.js tests/e2e/a11y.test.js",
     "test:uat": "node scripts/run-uat.js",
+    "test:buttons": "node --no-warnings --test --test-concurrency=1 tests/e2e/buttons.test.js",
     "backup": "node --no-warnings scripts/backup.js",
     "demo": "node --no-warnings scripts/demo.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "express": "^4.21.2"
   },
   "devDependencies": {

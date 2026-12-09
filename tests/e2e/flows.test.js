@@ -5,8 +5,8 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
-const { startE2E, tabletPage, signIn, smallTargets, noHorizontalScroll, TABLET_PORTRAIT } = require('./helpers');
-const { client } = require('../helpers');
+const { startE2E, tabletPage, signIn, smallTargets, noHorizontalScroll, TABLET_PORTRAIT, openRange, saveRun } = require('./helpers');
+const { client, scoreRun } = require('../helpers');
 
 const SHOTS = process.env.SHOTS_DIR;
 const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, name + '.png') }); } };
@@ -36,7 +36,7 @@ test('new participant: sign up with a church code, see empty progress, then see 
 
   const pid = (await (await fetch(e2e.base + '/api/admin/people?q=Tess', { headers: { cookie: '' } })).json().catch(() => ({}))).people;
   const people = (await admin.get('/api/admin/people?q=tess')).json.people;
-  await admin.post('/api/admin/results', { person_id: people[0].id, item_key: 'a2', raw_time: 41.5, procedurals: 1 });
+  await scoreRun(e2e, admin, { person_id: people[0].id, item_key: 'a2', raw_time: 41.5, procedurals: 1 });
   await page.reload();
   const a2 = page.locator('.card', { has: page.getByRole('heading', { name: 'A2', exact: true }) });
   await a2.locator('.score').getByText('44.50').waitFor();
@@ -64,8 +64,7 @@ test('participant cannot open the team board or admin when the board is private'
 test('range entry on a tablet: find shooter, pick course, enter time, steppers, save, appears in session log and board', async () => {
   const page = await tabletPage(e2e);
   await signIn(page, e2e, 'admin@example.test');
-  await page.goto2('range');
-  await page.getByRole('heading', { name: 'Log a run' }).waitFor();
+  await openRange(page);
   await shot(page, '03-range-empty');
 
   await page.getByLabel('Find shooter').fill('harper');
@@ -74,7 +73,7 @@ test('range entry on a tablet: find shooter, pick course, enter time, steppers, 
 
   await page.getByRole('button', { name: 'A3', exact: true }).tap();
   await page.getByLabel('Gun', { exact: true }).fill('Glock 48');
-  await page.getByLabel('Sights').fill('Dot');
+  await page.getByRole('group', { name: 'Sights' }).getByRole('button', { name: 'Dot' }).tap();
   await page.getByLabel('Raw time in seconds').fill('40.25');
   await page.getByRole('button', { name: '# Procedurals plus' }).tap();
   await page.getByRole('button', { name: 'Points down plus' }).tap();
@@ -82,13 +81,14 @@ test('range entry on a tablet: find shooter, pick course, enter time, steppers, 
   assert.match(await page.locator('.final').innerText(), /45\.25/); // 40.25 + 3 + 2 = 45.25
   await shot(page, '04-range-filled');
 
-  await page.getByRole('button', { name: 'Save score' }).tap();
+  // Harper isn't signed up for tonight: Range Entry asks to sign them up at the door, then saves.
+  assert.equal(await saveRun(page), true, 'walk-in sign-up offered');
   await page.getByText('Saved Harper Lindqvist: 45.25').waitFor();
   const row = page.locator('tbody tr', { hasText: 'Harper Lindqvist' }).first();
   await row.waitFor();
   assert.match(await row.innerText(), /A3/);
   assert.match(await row.innerText(), /45\.25/);
-  assert.equal(await page.getByLabel('Find shooter').inputValue(), '', 'form resets for the next shooter');
+  assert.equal(await page.getByLabel('Find shooter').inputValue(), '', 'form resets for the next shooter (Harper is the only one here, so nobody is auto-picked)');
   assert.equal(await page.getByRole('button', { name: 'A3', exact: true }).getAttribute('aria-pressed'), 'true', 'course stays selected');
   await shot(page, '05-range-after-save');
 
@@ -114,8 +114,7 @@ test('range entry: touch targets are big enough and nothing overflows in either 
 test('range entry works offline: entries queue on the tablet, then sync once, with no duplicates', async () => {
   const page = await tabletPage(e2e);
   await signIn(page, e2e, 'admin@example.test');
-  await page.goto2('range');
-  await page.getByRole('heading', { name: 'Log a run' }).waitFor();
+  await openRange(page);
   const admin = await adminApi();
   const person = (await admin.get('/api/admin/people?q=Logan')).json.people[0];
   const before = (await admin.get(`/api/people/${person.id}`)).json.history.h3.length;
@@ -146,13 +145,13 @@ test('range entry works offline: entries queue on the tablet, then sync once, wi
 test('range entry: add a new shooter, edit and delete a run', async () => {
   const page = await tabletPage(e2e);
   await signIn(page, e2e, 'admin@example.test');
-  await page.goto2('range');
+  await openRange(page);
   await page.getByRole('button', { name: '+ Add new shooter' }).tap();
   await page.getByLabel('Full name').fill('Walk-On Wanda');
   await page.getByRole('button', { name: 'Add & select' }).tap();
   await page.locator('.chip').getByText('Walk-On Wanda').waitFor();
   await page.getByLabel('Raw time in seconds').fill('50');
-  await page.getByRole('button', { name: 'Save score' }).tap();
+  await saveRun(page);
   const row = page.locator('tbody tr', { hasText: 'Walk-On Wanda' });
   await row.waitFor();
   await row.getByRole('button', { name: 'Edit' }).tap();
@@ -196,7 +195,7 @@ test('team board (admin): sorted by A2 by default, header taps re-sort, search a
 test('board marks qualified/perfect cells with colour AND a symbol, and shows each person their own goal', async () => {
   const admin = await adminApi();
   const p = (await admin.get('/api/admin/people?q=Eli')).json.people[0];
-  await admin.post('/api/admin/results', { person_id: p.id, item_key: 'ro_target', value: 25, value2: 25 });
+  await scoreRun(e2e, admin, { person_id: p.id, item_key: 'ro_target', value: 25, value2: 25 });
   const page = await tabletPage(e2e);
   await signIn(page, e2e, 'admin@example.test');
   await page.goto2('board');
@@ -304,11 +303,11 @@ test('XSS: hostile names are rendered as text everywhere', async () => {
   const admin = await adminApi();
   const evil = '<img src=x onerror="window.__pwned=1">';
   const id = (await admin.post('/api/admin/people', { name: evil })).json.id;
-  await admin.post('/api/admin/results', { person_id: id, item_key: 'a2', raw_time: 20 });
+  await scoreRun(e2e, admin, { person_id: id, item_key: 'a2', raw_time: 20 });
   const page = await tabletPage(e2e);
   await signIn(page, e2e, 'admin@example.test');
   for (const hash of ['board', 'range', 'admin/people']) { await page.goto2(hash); await page.waitForTimeout(300); }
-  await page.goto2('range'); await page.getByLabel('Find shooter').fill('<img');
+  await openRange(page); await page.getByLabel('Find shooter').fill('<img');
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => window.__pwned), undefined);
   assert.ok((await page.locator('main').innerText()).includes('<img'));

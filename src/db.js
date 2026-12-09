@@ -171,7 +171,20 @@ const MIGRATIONS = [
     PRIMARY KEY (class_id, on_date, person_id)
   );
   `,
+  // v5: keep history. People and churches are archived, not deleted; a hard delete is only allowed
+  // for a record with no history, or one archived more than RETENTION_YEARS ago. Range runs remember their class.
+  `
+  ALTER TABLE people ADD COLUMN archived_at TEXT;
+  ALTER TABLE orgs ADD COLUMN archived_at TEXT;
+  ALTER TABLE results ADD COLUMN class_id INTEGER REFERENCES classes(id) ON DELETE SET NULL;
+  UPDATE people SET archived_at=datetime('now') WHERE active=0;
+  `,
+  // v6: Stripe webhook events already applied (Stripe can send the same event more than once).
+  `
+  CREATE TABLE stripe_events (id TEXT PRIMARY KEY, type TEXT NOT NULL, received_at TEXT NOT NULL DEFAULT (datetime('now')));
+  `,
 ];
+const RETENTION_YEARS = 5;
 
 const DEFAULT_ITEMS = [
   // key, name, detail, kind, range_course, pass1, pass2, perfect1, perfect2
@@ -238,4 +251,4 @@ function tx(db, fn) {
   catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 
-module.exports = { openDb, tx, MIGRATIONS };
+module.exports = { openDb, tx, MIGRATIONS, RETENTION_YEARS };
