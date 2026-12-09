@@ -1,0 +1,170 @@
+import { h, clear, toast, modal, confirmDialog, fmtDate, fmtTime, debounce } from '../util.js';
+import * as A from '../api.js';
+import { render } from '../main.js';
+
+const TABS = [['people', 'People'], ['churches', 'Churches'], ['users', 'Users & roles'], ['courses', 'Courses'], ['import', 'Import'], ['settings', 'Settings'], ['billing', 'Billing'], ['activity', 'Activity & feedback']];
+
+export async function adminPage(el, params) {
+  const tab = TABS.some(([k]) => k === params[0]) ? params[0] : 'people';
+  el.append(h('h1', null, 'Admin'), h('div', { class: 'subtabs noprint' }, TABS.map(([k, label]) => h('a', { href: '#/admin/' + k, 'aria-current': tab === k ? 'page' : null }, label))));
+  const area = h('div'); el.append(area);
+  await ({ people, churches, users, courses, import: importer, settings, billing, activity })[tab](area);
+}
+
+const input = (label, attrs = {}) => h('label', { class: 'field' }, h('span', null, label), h('input', attrs));
+const reload = () => render();
+const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
+
+// ---------------------------------------------------------------- People
+async function people(area) {
+  const orgs = (await A.get('/orgs')).orgs;
+  let q = '', org = '';
+  const list = h('div');
+  async function load() {
+    const d = await A.get(`/admin/people?q=${encodeURIComponent(q)}${org ? '&org=' + org : ''}&all=1`);
+    clear(list).append(h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Church', 'Email', 'SC CWP', 'Account', ''].map((t) => h('th', null, t)))),
+      h('tbody', null, d.people.map((p) => h('tr', { style: p.active ? '' : 'opacity:.5' },
+        h('td', null, h('a', { href: '#/person/' + p.id }, p.name), !p.active && h('span', { class: 'badge' }, 'inactive')),
+        h('td', null, h('select', { 'aria-label': `Church for ${p.name}`, style: 'min-height:44px', onchange: guard(async (e) => { await A.patch('/admin/people/' + p.id, { org_id: e.target.value || null }); toast('Moved'); }) }, h('option', { value: '' }, 'Independent'), orgs.map((o) => h('option', { value: o.id, selected: o.id === p.org_id }, o.name)))),
+        h('td', { class: 'muted' }, p.email || ''), h('td', null, fmtDate(p.cwp_exp)), h('td', null, p.has_account ? h('span', { class: 'badge ok' }, 'Yes') : ''),
+        h('td', { class: 'right nowrap' }, h('button', { class: 'btn secondary small', onclick: () => mergeDialog(p, d.people) }, 'Merge'), ' ', h('button', { class: 'btn secondary small', onclick: () => linkDialog(p) }, 'Link account'), ' ',
+          h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.patch('/admin/people/' + p.id, { active: !p.active }); load(); }) }, p.active ? 'Deactivate' : 'Activate'), ' ',
+          h('button', { class: 'btn danger small', onclick: guard(async () => { if (await confirmDialog(`Permanently delete ${p.name} and all their scores?`)) { await A.del('/admin/people/' + p.id); toast('Deleted'); load(); } }) }, 'Delete'))))))),
+      h('p', { class: 'muted small' }, `${d.people.length} shown`));
+  }
+  const name = h('input', { placeholder: 'Full name', 'aria-label': 'New person name' }), nOrg = h('select', { 'aria-label': 'New person church' }, h('option', { value: '' }, 'Independent'), orgs.map((o) => h('option', { value: o.id }, o.name)));
+  area.append(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, name), h('div', { style: 'width:14rem' }, nOrg), h('button', { class: 'btn', onclick: guard(async () => { await A.post('/admin/people', { name: name.value, org_id: nOrg.value || null }); toast('Added'); name.value = ''; load(); }) }, 'Add person'))),
+    h('div', { class: 'row', style: 'margin:1rem 0 .6rem' }, h('div', { class: 'grow' }, h('input', { type: 'search', placeholder: 'Search people', 'aria-label': 'Search people', oninput: debounce((e) => { q = e.target.value; load(); }, 200) })),
+      h('div', { style: 'width:14rem' }, h('select', { 'aria-label': 'Filter by church', onchange: (e) => { org = e.target.value; load(); } }, h('option', { value: '' }, 'All churches'), orgs.map((o) => h('option', { value: o.id }, o.name))))), list);
+  await load();
+}
+function mergeDialog(p, all) {
+  const sel = h('select', { 'aria-label': 'Merge into' }, all.filter((x) => x.id !== p.id).map((x) => h('option', { value: x.id }, `${x.name}${x.org_name ? ' (' + x.org_name + ')' : ''}`)));
+  modal(`Merge “${p.name}” into…`, h('div', null, h('p', { class: 'muted' }, 'Use this for duplicates. All scores and goals move to the person you pick, and this entry is deleted.'), sel), { actions: (close) => [h('button', { class: 'btn secondary', onclick: close }, 'Cancel'), h('button', { class: 'btn', onclick: guard(async () => { await A.post(`/admin/people/${p.id}/merge`, { into: sel.value }); close(); toast('Merged'); reload(); }) }, 'Merge')] });
+}
+function linkDialog(p) {
+  const e = h('input', { type: 'email', placeholder: 'their account email', 'aria-label': 'Account email' });
+  modal(`Link ${p.name} to an account`, h('div', null, h('p', { class: 'muted' }, 'If this person already created an account, connect it to this roster entry.'), e), { actions: (close) => [h('button', { class: 'btn secondary', onclick: close }, 'Cancel'), h('button', { class: 'btn', onclick: guard(async () => { await A.post(`/admin/people/${p.id}/link-user`, { email: e.value }); close(); toast('Linked'); reload(); }) }, 'Link')] });
+}
+
+// ---------------------------------------------------------------- Churches
+async function churches(area) {
+  const orgs = (await A.get('/orgs')).orgs;
+  const name = h('input', { placeholder: 'Church or business name', 'aria-label': 'New church name' });
+  area.append(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, name), h('button', { class: 'btn', onclick: guard(async () => { await A.post('/admin/orgs', { name: name.value }); toast('Created'); reload(); }) }, 'Add church'))),
+    h('div', { class: 'card', style: 'padding:0;overflow:auto;margin-top:1rem' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'People', 'Join code', ''].map((t) => h('th', null, t)))),
+      h('tbody', null, orgs.map((o) => h('tr', null, h('td', null, h('a', { href: '#/church/' + o.id }, o.name)), h('td', null, o.people), h('td', null, h('strong', { style: 'letter-spacing:.1em' }, o.join_code)),
+        h('td', { class: 'right' }, h('button', { class: 'btn danger small', onclick: guard(async () => { if (await confirmDialog(`Delete ${o.name}? People and scores are kept and become Independent.`)) { await A.del('/admin/orgs/' + o.id); reload(); } }) }, 'Delete'))))))));
+}
+
+// ---------------------------------------------------------------- Users
+async function users(area) {
+  const [{ users }, { orgs }] = await Promise.all([A.get('/admin/users'), A.get('/orgs')]);
+  area.append(h('p', { class: 'muted' }, 'A person can be a participant, a church admin for several churches, and a program admin all at once.'),
+    h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Email', 'Church admin of', 'Program admin', ''].map((t) => h('th', null, t)))),
+      h('tbody', null, users.map((u) => {
+        const sel = h('select', { 'aria-label': `Church for ${u.name}`, style: 'min-height:44px;width:12rem' }, orgs.map((o) => h('option', { value: o.id }, o.name)));
+        return h('tr', null, h('td', null, u.name), h('td', { class: 'muted' }, u.email), h('td', null, u.admin_of || ''),
+          h('td', null, h('input', { type: 'checkbox', checked: u.is_admin, 'aria-label': `${u.name} is a program admin`, onchange: async (e) => { try { await A.patch('/admin/users/' + u.id, { is_admin: e.target.checked }); toast('Saved'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message, true); } } })),
+          h('td', { class: 'right nowrap' }, orgs.length > 0 && [sel, ' ', h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/users/${u.id}/org-admin`, { org_id: sel.value }); reload(); }) }, 'Make church admin'), ' ', h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/users/${u.id}/org-admin`, { org_id: sel.value, remove: true }); reload(); }) }, 'Remove')]));
+      })))));
+}
+
+// ---------------------------------------------------------------- Courses
+async function courses(area) {
+  const { items } = await A.get('/admin/items');
+  const num = (v, label) => h('input', { class: 'mini', inputmode: 'decimal', value: v ?? '', 'aria-label': label });
+  const rows = items.map((it) => {
+    const name = h('input', { value: it.name, 'aria-label': 'Name', style: 'min-width:8rem' }), detail = h('input', { value: it.detail, 'aria-label': 'Description', style: 'min-width:14rem' });
+    const p1 = num(it.pass_value, `${it.name} qualified`), p2 = it.kind === 'pair' ? num(it.pass_value2, `${it.name} qualified A-zone`) : null;
+    const f1 = num(it.perfect_value, `${it.name} perfect`), f2 = it.kind === 'pair' ? num(it.perfect_value2, `${it.name} perfect A-zone`) : null;
+    const order = h('input', { class: 'mini', inputmode: 'numeric', value: it.sort_order, 'aria-label': 'Order' }), active = h('input', { type: 'checkbox', checked: !!it.active, 'aria-label': `${it.name} active` });
+    const nv = (i) => (i ? i.value.trim() : undefined);
+    return h('tr', null, h('td', null, name), h('td', null, detail), h('td', null, h('span', { class: 'badge' }, it.kind)),
+      h('td', null, it.kind === 'check' ? '' : [p1, p2]), h('td', null, it.kind === 'check' ? '' : [f1, f2]), h('td', null, order), h('td', null, active),
+      h('td', null, h('button', { class: 'btn small', onclick: guard(async () => { await A.patch('/admin/items/' + it.key, { name: name.value, detail: detail.value, sort_order: order.value, active: active.checked, pass_value: nv(p1) ?? null, pass_value2: p2 ? nv(p2) : undefined, perfect_value: nv(f1) ?? null, perfect_value2: f2 ? nv(f2) : undefined }); toast('Saved'); }) }, 'Save')));
+  });
+  const nName = h('input', { placeholder: 'New course name', 'aria-label': 'New course name' }), nKind = h('select', { 'aria-label': 'Kind' }, h('option', { value: 'time' }, 'Timed (lower is better)'), h('option', { value: 'pair' }, 'Score (on target / A-zone)'), h('option', { value: 'check' }, 'Done / not done'));
+  area.append(h('p', { class: 'muted' }, 'Highlighting on the board: a time at or under “Qualified” turns green; at or under “Perfect” turns yellow. For score courses the first box is on target and the second is A-zone (leave blank to ignore). Leave blank for no automatic highlighting; a scorer can still mark individual runs as qualified.'),
+    h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Description', 'Type', 'Qualified at', 'Perfect at', 'Order', 'Active', ''].map((t) => h('th', null, t)))), h('tbody', null, rows))),
+    h('div', { class: 'card', style: 'margin-top:1rem' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, nName), h('div', { style: 'width:18rem' }, nKind), h('button', { class: 'btn', onclick: guard(async () => { await A.post('/admin/items', { name: nName.value, kind: nKind.value }); reload(); }) }, 'Add course'))));
+}
+
+// ---------------------------------------------------------------- Import
+async function importer(area) {
+  const rosterTxt = h('textarea', { placeholder: 'name,church,email,cwp_exp\nJane Doe,Grace Church,jane@example.com,7/15/2029', 'aria-label': 'Roster CSV' }), rosterOut = h('div');
+  const file = (target) => h('input', { type: 'file', accept: '.csv,text/csv,text/plain', 'aria-label': 'Choose CSV file', onchange: async (e) => { const f = e.target.files[0]; if (f) target.value = await f.text(); } });
+  const run = (commit) => guard(async () => {
+    const r = await A.post('/admin/import/roster', { csv: rosterTxt.value, commit });
+    const c = r.counts;
+    clear(rosterOut).append(h('div', { class: 'notice' }, `${commit ? 'Imported' : 'Preview'}: ${c.create} new, ${c.update} updated, ${c.skip} skipped.`, c.newChurches.length ? ` New churches: ${c.newChurches.join(', ')}.` : '', r.blocked && r.blocked.length ? ` ${r.blocked.length} blocked by plan limits.` : ''),
+      !commit && h('button', { class: 'btn', onclick: run(true) }, `Import ${c.create + c.update} people`));
+  });
+
+  const resTxt = h('textarea', { placeholder: 'name,course,raw_time,procedurals,points_down\nJane Doe,A2,41.3,0,1', 'aria-label': 'Results CSV' }), resOut = h('div');
+  let pscData = null, mapping = {};
+  const pscFile = h('input', { type: 'file', accept: '.psc,.zip', 'aria-label': 'Choose PractiScore .psc file', onchange: guard(async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const buf = new Uint8Array(await f.arrayBuffer()); let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    pscData = btoa(bin); mapping = {}; resTxt.value = ''; await previewResults(false);
+  }) });
+  async function previewResults(commit) {
+    const body = pscData ? { data: pscData, mapping, commit } : { csv: resTxt.value, commit };
+    const r = await A.post('/admin/import/results', body);
+    clear(resOut);
+    if (r.stages) {
+      resOut.append(h('h3', null, r.matchName), h('p', { class: 'muted small' }, 'Match each PractiScore stage to a course. Stages set to “Ignore” are skipped.'),
+        h('div', { class: 'card', style: 'padding:0' }, h('table', { class: 'plain' }, h('tbody', null, r.stages.map((s) => h('tr', null, h('td', null, s.name),
+          h('td', null, h('select', { 'aria-label': `Course for stage ${s.name}`, style: 'min-height:44px', onchange: guard(async (e) => { mapping[s.uuid] = e.target.value || null; await previewResults(false); }) }, h('option', { value: '' }, 'Ignore'), r.items.map((i) => h('option', { value: i.key, selected: i.key === s.item_key }, i.name))))))))));
+    }
+    const c = r.counts;
+    resOut.append(h('div', { class: 'notice' }, `${commit ? 'Imported' : 'Preview'}: ${c.new} new, ${c.duplicate} already imported, ${c.unmatched} not matched to anyone on the roster.`),
+      r.skipped.length > 0 && h('p', { class: 'muted small' }, 'Skipped rows: ' + r.skipped.map((s) => `${s.name} (${s.reason})`).join('; ')),
+      r.rows.length > 0 && h('div', { class: 'card', style: 'padding:0;overflow:auto;max-height:340px' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Course', 'Raw', 'Proc', 'Final', 'Status'].map((t) => h('th', null, t)))),
+        h('tbody', null, r.rows.map((x) => h('tr', null, h('td', null, x.name), h('td', null, (r.items.find((i) => i.key === x.item_key) || {}).name), h('td', { class: 'r' }, fmtTime(x.raw)), h('td', { class: 'r' }, x.procedurals), h('td', { class: 'r' }, h('strong', null, fmtTime(x.final))),
+          h('td', null, x.status === 'new' ? h('span', { class: 'badge ok' }, 'new') : x.status === 'duplicate' ? h('span', { class: 'badge' }, 'already imported') : h('span', { class: 'badge warn' }, x.reason))))))),
+      !commit && c.new > 0 && h('button', { class: 'btn', style: 'margin-top:.7rem', onclick: guard(() => previewResults(true).then(() => toast('Imported'))) }, `Import ${c.new} results`));
+  }
+
+  area.append(
+    h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, '1. Roster (CSV)'), h('p', { class: 'muted' }, 'Columns: name, church, email, cwp_exp (any order; extra columns ignored). Existing people are matched by email or name and updated; new churches are created automatically. Always shows a preview first.'), file(rosterTxt), rosterTxt,
+      h('div', { class: 'row', style: 'margin-top:.6rem' }, h('button', { class: 'btn secondary', onclick: run(false) }, 'Preview')), rosterOut),
+    h('div', { class: 'card', style: 'margin-top:1rem' }, h('h2', { style: 'margin-top:0' }, '2. Results from PractiScore or CSV'),
+      h('p', { class: 'muted' }, 'In PractiScore, export the match as a .psc file and upload it here. Stage times are summed and procedurals counted; the final score uses your Settings. People are matched to the roster by email, then name. Importing the same file twice never duplicates.'),
+      h('label', { class: 'field' }, h('span', null, 'PractiScore match file (.psc)'), pscFile), h('p', { class: 'muted small' }, '— or paste / upload a results CSV (columns: name, course, raw_time, procedurals, points_down) —'), file(resTxt), resTxt,
+      h('div', { class: 'row', style: 'margin-top:.6rem' }, h('button', { class: 'btn secondary', onclick: guard(() => { pscData = null; return previewResults(false); }) }, 'Preview CSV')), resOut));
+}
+
+// ---------------------------------------------------------------- Settings
+async function settings(area) {
+  const { settings: s } = await A.get('/admin/settings');
+  const prog = h('input', { value: s.program_name, 'aria-label': 'Program name' }), proc = h('input', { value: s.procedural_seconds, inputmode: 'decimal', class: 'num', 'aria-label': 'Seconds per procedural' }), pd = h('input', { value: s.points_down_seconds, inputmode: 'decimal', class: 'num', 'aria-label': 'Seconds per point down' });
+  let vis = s.board_visibility;
+  const opts = [['private', 'Private', 'Participants see only their own scores; church admins see their church; admins see everyone.'], ['members', 'Signed-in members', 'Any signed-in participant can see the full team board (permit dates stay hidden).'], ['public', 'Public', 'Anyone with the link can see the team board without signing in.']];
+  const radios = opts.map(([v, label, desc]) => h('label', { style: 'display:flex;gap:.7rem;align-items:flex-start;margin-bottom:.8rem;min-height:48px' }, h('input', { type: 'radio', name: 'vis', value: v, checked: vis === v, onchange: () => { vis = v; } }), h('span', null, h('strong', null, label), h('div', { class: 'muted small' }, desc))));
+  area.append(h('div', { class: 'card' }, h('h3', null, 'Who can see the full team board?'), radios,
+    h('h3', { style: 'margin-top:1rem' }, 'Program name'), prog,
+    h('h3', { style: 'margin-top:1rem' }, 'Scoring'), h('p', { class: 'muted' }, 'Final score = raw time + (seconds per procedural × procedurals) + (seconds per point down × points down). Changing this only affects new entries.'),
+    h('div', { class: 'row' }, h('label', null, h('span', { class: 'small' }, 'Seconds per procedural '), proc), h('label', null, h('span', { class: 'small' }, 'Seconds per point down '), pd)),
+    h('div', { style: 'margin-top:1rem' }, h('button', { class: 'btn', onclick: guard(async () => { await A.put('/admin/settings', { board_visibility: vis, program_name: prog.value, procedural_seconds: proc.value, points_down_seconds: pd.value }); toast('Settings saved'); }) }, 'Save settings'))));
+}
+
+// ---------------------------------------------------------------- Billing
+async function billing(area) {
+  const { plans, orgs } = await A.get('/admin/billing');
+  area.append(h('div', { class: 'notice' }, 'Nothing is charged yet. This page controls the plan, status and seat limit the app already enforces, so billing (per church, per person, or both) can be switched on later without reworking anything.'),
+    h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Church', 'People', 'Plan', 'Status', 'Seat limit override', ''].map((t) => h('th', null, t)))),
+      h('tbody', null, orgs.map((o) => {
+        const plan = h('select', { 'aria-label': `Plan for ${o.name}`, style: 'min-height:44px' }, Object.entries(plans).map(([k, p]) => h('option', { value: k, selected: k === o.plan }, `${p.label}${p.seatLimit ? ' (' + p.seatLimit + ')' : ''}`)));
+        const status = h('select', { 'aria-label': `Status for ${o.name}`, style: 'min-height:44px' }, ['trialing', 'active', 'past_due', 'canceled'].map((s) => h('option', { value: s, selected: s === o.status }, s)));
+        const lim = h('input', { class: 'mini', inputmode: 'numeric', value: o.seat_limit ?? '', placeholder: o.effective_limit ?? '∞', 'aria-label': `Seat limit for ${o.name}` });
+        return h('tr', null, h('td', null, o.name), h('td', null, o.people), h('td', null, plan), h('td', null, status), h('td', null, lim), h('td', null, h('button', { class: 'btn small', onclick: guard(async () => { await A.put(`/admin/billing/org/${o.id}`, { plan: plan.value, status: status.value, seat_limit: lim.value.trim() || null }); toast('Saved'); }) }, 'Save')));
+      })))));
+}
+
+// ---------------------------------------------------------------- Activity
+async function activity(area) {
+  const [{ log }, { feedback }] = await Promise.all([A.get('/admin/audit'), A.get('/admin/feedback')]);
+  area.append(h('h2', { style: 'margin-top:0' }, `Feedback (${feedback.length})`), h('div', { class: 'card' }, feedback.length ? feedback.map((f) => h('div', { style: 'border-bottom:1px solid var(--line);padding:.5rem 0' }, h('div', null, f.message), h('div', { class: 'muted small' }, `${f.email || 'unknown'} · ${f.page || ''} · ${f.at}`))) : h('p', { class: 'muted' }, 'No feedback yet.')),
+    h('h2', null, 'Recent changes'), h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('tbody', null, log.map((l) => h('tr', null, h('td', { class: 'nowrap muted' }, l.at), h('td', null, l.email || ''), h('td', null, l.action), h('td', { class: 'muted' }, l.detail || '')))))));
+}

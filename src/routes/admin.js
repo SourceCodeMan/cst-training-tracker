@@ -1,0 +1,247 @@
+'use strict';
+const express = require('express');
+const { requireAdmin } = require('../auth');
+const { bad, notFound, str, toId, optNum, audit, getSettings, scoringCfg, EMAIL_RE, randomCode, ApiError } = require('../http');
+const { normalizeResultInput } = require('../scoring');
+const { tx } = require('../db');
+const billing = require('../billing');
+const { normDate } = require('../practiscore');
+
+module.exports = (ctx) => {
+  const { db } = ctx;
+  const r = express.Router();
+  r.use(requireAdmin);
+
+  const item = (key) => db.prepare('SELECT * FROM items WHERE key=?').get(key) || (() => { throw notFound('Unknown course'); })();
+  const person = (id) => db.prepare('SELECT * FROM people WHERE id=?').get(id) || (() => { throw notFound('Person not found'); })();
+
+  // ---- Results (range-day entry) ---------------------------------------
+  const resultView = (id) => db.prepare(`SELECT r.*,p.name AS person_name,o.name AS org_name,i.name AS item_name,i.kind
+    FROM results r JOIN people p ON p.id=r.person_id LEFT JOIN orgs o ON o.id=p.org_id JOIN items i ON i.key=r.item_key WHERE r.id=?`).get(id);
+
+  r.post('/results', (req, res) => {
+    const p = person(toId(req.body.person_id));
+    const it = item(str(req.body.item_key, 40));
+    const { error, data } = normalizeResultInput(it, req.body, scoringCfg(db));
+    if (error) throw bad(error);
+    const clientId = str(req.body.client_id, 64) || null;
+    if (clientId) { // idempotent: a retried/queued save returns the existing row
+      const dup = db.prepare('SELECT id FROM results WHERE client_id=?').get(clientId);
+      if (dup) return res.status(200).json({ result: resultView(dup.id), duplicate: true });
+    }
+    const q = req.body.qualified === 1 || req.body.qualified === true ? 1 : req.body.qualified === 0 || req.body.qualified === false ? 0 : null;
+    const at = req.body.recorded_at && /^\d{4}-\d{2}-\d{2}/.test(req.body.recorded_at) ? String(req.body.recorded_at).slice(0, 19).replace('T', ' ') : null;
+    const ins = db.prepare(`INSERT INTO results (person_id,item_key,value,value2,raw_time,procedurals,points_down,gun,sights,qualified,source,client_id,note,recorded_by,recorded_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,datetime('now')))`).run(p.id, it.key, data.value, data.value2, data.raw_time, data.procedurals, data.points_down,
+      str(req.body.gun, 100) || null, str(req.body.sights, 100) || null, q, 'range', clientId, str(req.body.note, 500) || null, req.user.id, at);
+    res.status(201).json({ result: resultView(Number(ins.lastInsertRowid)) });
+  });
+
+  r.get('/results', (req, res) => {
+    const since = /^\d{4}-\d{2}-\d{2}/.test(req.query.since || '') ? String(req.query.since).slice(0, 19).replace('T', ' ') : '1970-01-01';
+    const rows = db.prepare(`SELECT r.id,r.person_id,r.item_key,r.value,r.value2,r.raw_time,r.procedurals,r.points_down,r.gun,r.sights,r.qualified,r.source,r.recorded_at,
+      p.name AS person_name,o.name AS org_name,i.name AS item_name,i.kind
+      FROM results r JOIN people p ON p.id=r.person_id LEFT JOIN orgs o ON o.id=p.org_id JOIN items i ON i.key=r.item_key
+      WHERE r.recorded_at>=? ORDER BY r.recorded_at DESC, r.id DESC LIMIT 200`).all(since);
+    res.json({ results: rows });
+  });
+
+  r.patch('/results/:id', (req, res) => {
+    const cur = db.prepare('SELECT * FROM results WHERE id=?').get(toId(req.params.id)); if (!cur) throw notFound();
+    const it = item(cur.item_key);
+    const { error, data } = normalizeResultInput(it, { ...cur, ...req.body }, scoringCfg(db));
+    if (error) throw bad(error);
+    const q = req.body.qualified === undefined ? cur.qualified : (req.body.qualified === null ? null : req.body.qualified ? 1 : 0);
+    db.prepare('UPDATE results SET value=?,value2=?,raw_time=?,procedurals=?,points_down=?,gun=?,sights=?,qualified=?,note=? WHERE id=?')
+      .run(data.value, data.value2, data.raw_time, data.procedurals, data.points_down,
+        req.body.gun !== undefined ? str(req.body.gun, 100) || null : cur.gun, req.body.sights !== undefined ? str(req.body.sights, 100) || null : cur.sights,
+        q, req.body.note !== undefined ? str(req.body.note, 500) || null : cur.note, cur.id);
+    audit(db, req.user, 'result.edit', cur.id);
+    res.json({ result: resultView(cur.id) });
+  });
+
+  r.delete('/results/:id', (req, res) => {
+    const id = toId(req.params.id);
+    const n = db.prepare('DELETE FROM results WHERE id=?').run(id).changes;
+    if (!n) throw notFound();
+    audit(db, req.user, 'result.delete', id);
+    res.json({ ok: true });
+  });
+
+  // ---- People ------------------------------------------------------------
+  r.get('/people', (req, res) => {
+    const q = `%${str(req.query.q, 60).toLowerCase()}%`;
+    const org = req.query.org ? toId(req.query.org) : null;
+    const rows = db.prepare(`SELECT p.id,p.name,p.email,p.cwp_exp,p.org_id,o.name AS org_name,p.user_id IS NOT NULL AS has_account,p.active,
+        (SELECT gun||'|'||COALESCE(sights,'') FROM results WHERE person_id=p.id AND gun IS NOT NULL ORDER BY id DESC LIMIT 1) AS last_gun
+      FROM people p LEFT JOIN orgs o ON o.id=p.org_id
+      WHERE (lower(p.name) LIKE ? OR lower(COALESCE(p.email,'')) LIKE ?) ${org ? 'AND p.org_id=?' : ''} ${req.query.all ? '' : 'AND p.active=1'}
+      ORDER BY p.name LIMIT 500`).all(q, q, ...(org ? [org] : []));
+    res.json({ people: rows.map((p) => { const [gun, sights] = (p.last_gun || '|').split('|'); const { last_gun, ...rest } = p; return { ...rest, has_account: !!p.has_account, gun: gun || '', sights: sights || '' }; }) });
+  });
+
+  r.post('/people', (req, res) => {
+    const name = str(req.body.name, 100); if (!name) throw bad('Name is required');
+    const orgId = req.body.org_id ? toId(req.body.org_id) : null;
+    if (orgId && !db.prepare('SELECT 1 FROM orgs WHERE id=?').get(orgId)) throw bad('Unknown church');
+    const email = str(req.body.email, 200).toLowerCase() || null; if (email && !EMAIL_RE.test(email)) throw bad('Invalid email');
+    const rawCwp = str(req.body.cwp_exp, 20); const cwp = rawCwp ? normDate(rawCwp) : null; if (rawCwp && !cwp) throw bad('Date must look like 2029-07-15 or 7/15/2029');
+    const gate = billing.canAddPeople(db, orgId); if (!gate.ok) throw new ApiError(402, gate.reason);
+    const ins = db.prepare('INSERT INTO people (org_id,name,email,cwp_exp,claim_code) VALUES (?,?,?,?,?)').run(orgId, name, email, cwp, randomCode(8));
+    audit(db, req.user, 'person.create', name);
+    res.status(201).json({ id: Number(ins.lastInsertRowid) });
+  });
+
+  r.patch('/people/:id', (req, res) => {
+    const p = person(toId(req.params.id));
+    const orgId = req.body.org_id === undefined ? p.org_id : (req.body.org_id ? toId(req.body.org_id) : null);
+    if (orgId && !db.prepare('SELECT 1 FROM orgs WHERE id=?').get(orgId)) throw bad('Unknown church');
+    if (orgId !== p.org_id) { const gate = billing.canAddPeople(db, orgId); if (!gate.ok) throw new ApiError(402, gate.reason); }
+    const active = req.body.active === undefined ? p.active : (req.body.active ? 1 : 0);
+    db.prepare('UPDATE people SET org_id=?,active=? WHERE id=?').run(orgId, active, p.id);
+    audit(db, req.user, 'person.update', p.id);
+    res.json({ ok: true });
+  });
+
+  // Merge a duplicate roster entry into another. Scores and goals move; the duplicate is deleted.
+  r.post('/people/:id/merge', (req, res) => {
+    const from = person(toId(req.params.id)), into = person(toId(req.body.into));
+    if (from.id === into.id) throw bad('Pick a different person to merge into');
+    if (from.user_id && into.user_id) throw bad('Both people have accounts — they cannot be merged');
+    tx(db, () => {
+      db.prepare('UPDATE results SET person_id=? WHERE person_id=?').run(into.id, from.id);
+      db.prepare('INSERT OR IGNORE INTO person_goals (person_id,item_key,value,value2,updated_by) SELECT ?,item_key,value,value2,updated_by FROM person_goals WHERE person_id=?').run(into.id, from.id);
+      if (from.user_id) db.prepare('UPDATE people SET user_id=NULL WHERE id=?').run(from.id);
+      if (from.user_id) db.prepare('UPDATE people SET user_id=? WHERE id=?').run(from.user_id, into.id);
+      db.prepare('UPDATE people SET email=COALESCE(email,?),cwp_exp=COALESCE(cwp_exp,?),org_id=COALESCE(org_id,?) WHERE id=?').run(from.email, from.cwp_exp, from.org_id, into.id);
+      db.prepare('DELETE FROM people WHERE id=?').run(from.id);
+      audit(db, req.user, 'person.merge', `${from.id} -> ${into.id}`);
+    });
+    res.json({ ok: true });
+  });
+
+  r.delete('/people/:id', (req, res) => {
+    const p = person(toId(req.params.id));
+    db.prepare('DELETE FROM people WHERE id=?').run(p.id);
+    audit(db, req.user, 'person.delete', `${p.id} ${p.name}`);
+    res.json({ ok: true });
+  });
+
+  // ---- Churches ----------------------------------------------------------
+  r.post('/orgs', (req, res) => {
+    const name = str(req.body.name, 100); if (!name) throw bad('Name is required');
+    const ins = db.prepare('INSERT INTO orgs (name,join_code) VALUES (?,?)').run(name, randomCode(6));
+    audit(db, req.user, 'org.create', name);
+    res.status(201).json({ id: Number(ins.lastInsertRowid) });
+  });
+  r.delete('/orgs/:id', (req, res) => {
+    const id = toId(req.params.id);
+    const o = db.prepare('SELECT * FROM orgs WHERE id=?').get(id); if (!o) throw notFound();
+    tx(db, () => {
+      db.prepare('UPDATE people SET org_id=NULL WHERE org_id=?').run(id); // keep people and scores
+      db.prepare('DELETE FROM orgs WHERE id=?').run(id);
+      audit(db, req.user, 'org.delete', o.name);
+    });
+    res.json({ ok: true });
+  });
+
+  // ---- Users -------------------------------------------------------------
+  r.get('/users', (_req, res) => {
+    const users = db.prepare(`SELECT u.id,u.name,u.email,u.is_admin,u.created_at,
+      (SELECT group_concat(o.name,', ') FROM org_admins a JOIN orgs o ON o.id=a.org_id WHERE a.user_id=u.id) AS admin_of
+      FROM users u ORDER BY u.name`).all();
+    res.json({ users: users.map((u) => ({ ...u, is_admin: !!u.is_admin })) });
+  });
+  r.patch('/users/:id', (req, res) => {
+    const id = toId(req.params.id);
+    const u = db.prepare('SELECT * FROM users WHERE id=?').get(id); if (!u) throw notFound();
+    if (req.body.is_admin !== undefined) {
+      const makeAdmin = req.body.is_admin ? 1 : 0;
+      if (!makeAdmin && u.is_admin && db.prepare('SELECT COUNT(*) c FROM users WHERE is_admin=1').get().c <= 1) throw bad('There must be at least one admin');
+      db.prepare('UPDATE users SET is_admin=? WHERE id=?').run(makeAdmin, id);
+      audit(db, req.user, 'user.admin', `${u.email}=${makeAdmin}`);
+    }
+    res.json({ ok: true });
+  });
+  r.post('/users/:id/org-admin', (req, res) => {
+    const id = toId(req.params.id), orgId = toId(req.body.org_id);
+    if (!db.prepare('SELECT 1 FROM users WHERE id=?').get(id)) throw notFound('User not found');
+    if (!db.prepare('SELECT 1 FROM orgs WHERE id=?').get(orgId)) throw notFound('Church not found');
+    if (req.body.remove) db.prepare('DELETE FROM org_admins WHERE org_id=? AND user_id=?').run(orgId, id);
+    else db.prepare('INSERT OR IGNORE INTO org_admins (org_id,user_id) VALUES (?,?)').run(orgId, id);
+    audit(db, req.user, req.body.remove ? 'org.remove_admin' : 'org.add_admin', `${id} ${orgId}`);
+    res.json({ ok: true });
+  });
+  // Attach a roster entry to an existing account (e.g. someone signed up before being imported).
+  r.post('/people/:id/link-user', (req, res) => {
+    const p = person(toId(req.params.id));
+    const u = db.prepare('SELECT id FROM users WHERE email=?').get(str(req.body.email, 200).toLowerCase());
+    if (!u) throw bad('No account with that email');
+    if (db.prepare('SELECT 1 FROM people WHERE user_id=?').get(u.id)) throw bad('That account already has a participant profile — merge the two instead');
+    db.prepare('UPDATE people SET user_id=? WHERE id=?').run(u.id, p.id);
+    audit(db, req.user, 'person.link', `${p.id} -> ${u.id}`);
+    res.json({ ok: true });
+  });
+
+  // ---- Courses / items ---------------------------------------------------
+  r.get('/items', (_req, res) => res.json({ items: db.prepare('SELECT * FROM items ORDER BY sort_order,id').all() }));
+  r.patch('/items/:key', (req, res) => {
+    const it = item(req.params.key);
+    const b = req.body;
+    const name = b.name !== undefined ? str(b.name, 40) : it.name; if (!name) throw bad('Name is required');
+    const num = (k) => (b[k] === undefined ? it[k] : optNum(b[k]));
+    const vals = ['pass_value', 'pass_value2', 'perfect_value', 'perfect_value2'].map(num);
+    if (vals.some((v) => v != null && (!Number.isFinite(v) || v < 0))) throw bad('Thresholds must be positive numbers');
+    db.prepare('UPDATE items SET name=?,detail=?,sort_order=?,active=?,pass_value=?,pass_value2=?,perfect_value=?,perfect_value2=? WHERE key=?')
+      .run(name, b.detail !== undefined ? str(b.detail, 300) : it.detail, b.sort_order !== undefined ? Number(b.sort_order) | 0 : it.sort_order, b.active === undefined ? it.active : (b.active ? 1 : 0), ...vals, it.key);
+    audit(db, req.user, 'item.update', it.key);
+    res.json({ ok: true });
+  });
+  r.post('/items', (req, res) => {
+    const name = str(req.body.name, 40); if (!name) throw bad('Name is required');
+    const kind = req.body.kind; if (!['time', 'pair', 'check'].includes(kind)) throw bad('Kind must be time, pair or check');
+    const key = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'item';
+    const max = db.prepare('SELECT COALESCE(MAX(sort_order),0)+1 n FROM items').get().n;
+    db.prepare('INSERT INTO items (key,name,detail,kind,sort_order,range_course) VALUES (?,?,?,?,?,?)').run(key, name, str(req.body.detail, 300), kind, max, req.body.range_course ? 1 : 0);
+    audit(db, req.user, 'item.create', key);
+    res.status(201).json({ key });
+  });
+
+  // ---- Settings ----------------------------------------------------------
+  r.get('/settings', (_req, res) => res.json({ settings: getSettings(db) }));
+  r.put('/settings', (req, res) => {
+    const b = req.body, up = db.prepare('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+    if (b.board_visibility !== undefined) { if (!['private', 'members', 'public'].includes(b.board_visibility)) throw bad('Invalid visibility'); up.run('board_visibility', b.board_visibility); }
+    for (const k of ['procedural_seconds', 'points_down_seconds']) if (b[k] !== undefined) { const n = Number(b[k]); if (!Number.isFinite(n) || n < 0 || n > 60) throw bad('Seconds must be between 0 and 60'); up.run(k, String(n)); }
+    if (b.program_name !== undefined) { const n = str(b.program_name, 100); if (!n) throw bad('Program name is required'); up.run('program_name', n); }
+    audit(db, req.user, 'settings.update', JSON.stringify(b));
+    res.json({ settings: getSettings(db) });
+  });
+
+  // ---- Billing (stub; see docs/BILLING.md) --------------------------------
+  r.get('/billing', (_req, res) => {
+    const orgs = db.prepare('SELECT id,name FROM orgs ORDER BY name').all().map((o) => {
+      const a = billing.getAccount(db, 'org', o.id);
+      return { ...o, plan: a.plan, status: a.status, seat_limit: a.seat_limit, effective_limit: a.seat_limit ?? billing.PLANS[a.plan]?.seatLimit ?? null, people: billing.seatUsage(db, o.id) };
+    });
+    res.json({ plans: billing.PLANS, orgs });
+  });
+  r.put('/billing/org/:id', (req, res) => {
+    const id = toId(req.params.id);
+    if (!db.prepare('SELECT 1 FROM orgs WHERE id=?').get(id)) throw notFound();
+    const a = billing.getAccount(db, 'org', id);
+    const plan = req.body.plan ?? a.plan, status = req.body.status ?? a.status;
+    if (!billing.PLANS[plan]) throw bad('Unknown plan');
+    if (!['trialing', 'active', 'past_due', 'canceled'].includes(status)) throw bad('Unknown status');
+    const limit = req.body.seat_limit === undefined ? a.seat_limit : optNum(req.body.seat_limit);
+    if (limit != null && (!Number.isInteger(limit) || limit < 0)) throw bad('Seat limit must be a whole number');
+    db.prepare('UPDATE billing_accounts SET plan=?,status=?,seat_limit=? WHERE id=?').run(plan, status, limit, a.id);
+    audit(db, req.user, 'billing.update', `org ${id} ${plan}/${status}/${limit}`);
+    res.json({ ok: true });
+  });
+
+  r.get('/audit', (_req, res) => res.json({ log: db.prepare(`SELECT a.id,a.action,a.detail,a.at,u.email FROM audit_log a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 200`).all() }));
+  r.get('/feedback', (_req, res) => res.json({ feedback: db.prepare(`SELECT f.id,f.page,f.message,f.at,u.email FROM feedback f LEFT JOIN users u ON u.id=f.user_id ORDER BY f.id DESC LIMIT 200`).all() }));
+
+  return r;
+};

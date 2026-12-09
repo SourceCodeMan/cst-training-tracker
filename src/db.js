@@ -1,0 +1,192 @@
+'use strict';
+const { DatabaseSync } = require('node:sqlite');
+
+// Ordered, append-only migrations. Never edit a shipped migration; add a new one.
+const MIGRATIONS = [
+  `
+  CREATE TABLE users (
+    id INTEGER PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at TEXT NOT NULL
+  );
+  CREATE TABLE orgs (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    join_code TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE org_admins (
+    org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (org_id, user_id)
+  );
+  -- A roster entry. May exist before the person has an account (user_id NULL).
+  CREATE TABLE people (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE SET NULL,
+    org_id INTEGER REFERENCES orgs(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    email TEXT COLLATE NOCASE,
+    cwp_exp TEXT,
+    claim_code TEXT NOT NULL UNIQUE,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX people_org ON people(org_id);
+  CREATE INDEX people_email ON people(email);
+  -- Columns on the board. kind: time (lower better) | pair (on-target/A-zone, higher better)
+  --                            | check (done/not done)
+  CREATE TABLE items (
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL CHECK (kind IN ('time','pair','check')),
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    pass_value REAL,
+    pass_value2 REAL,
+    perfect_value REAL,
+    perfect_value2 REAL,
+    range_course INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1
+  );
+  -- Every recorded attempt. The board shows the best per person/item.
+  CREATE TABLE results (
+    id INTEGER PRIMARY KEY,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    item_key TEXT NOT NULL REFERENCES items(key) ON UPDATE CASCADE,
+    value REAL,
+    value2 REAL,
+    raw_time REAL,
+    procedurals INTEGER,
+    points_down INTEGER,
+    gun TEXT,
+    sights TEXT,
+    qualified INTEGER,
+    source TEXT NOT NULL DEFAULT 'manual',
+    source_ref TEXT,
+    client_id TEXT UNIQUE,
+    note TEXT,
+    recorded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    recorded_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX results_person ON results(person_id, item_key);
+  CREATE UNIQUE INDEX results_source_ref ON results(source, source_ref) WHERE source_ref IS NOT NULL;
+  CREATE TABLE person_goals (
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    item_key TEXT NOT NULL REFERENCES items(key) ON UPDATE CASCADE,
+    value REAL, value2 REAL,
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (person_id, item_key)
+  );
+  CREATE TABLE org_goals (
+    org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+    item_key TEXT NOT NULL REFERENCES items(key) ON UPDATE CASCADE,
+    value REAL, value2 REAL,
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (org_id, item_key)
+  );
+  CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  -- Billing seam. Owner can be an org (per-church) or a user (per-person); nothing is
+  -- charged yet. See docs/BILLING.md.
+  CREATE TABLE billing_accounts (
+    id INTEGER PRIMARY KEY,
+    owner_type TEXT NOT NULL CHECK (owner_type IN ('org','user')),
+    owner_id INTEGER NOT NULL,
+    plan TEXT NOT NULL DEFAULT 'trial',
+    status TEXT NOT NULL DEFAULT 'trialing',
+    seat_limit INTEGER,
+    provider TEXT,
+    provider_customer_id TEXT,
+    current_period_end TEXT,
+    UNIQUE (owner_type, owner_id)
+  );
+  CREATE TABLE audit_log (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER,
+    action TEXT NOT NULL,
+    detail TEXT,
+    at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE feedback (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER,
+    page TEXT,
+    message TEXT NOT NULL,
+    at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  `,
+];
+
+const DEFAULT_ITEMS = [
+  // key, name, detail, kind, range_course, pass1, pass2, perfect1, perfect2
+  ['ro_attend', 'Range Orientation', 'Range Orientation Course completed', 'check', 0],
+  ['ro_target', 'R.O. Target Qual', 'Load 5 shots, 15 sec, on target / A-zone, 9′ 15′ 21′ 36′ 45′, 25 rds', 'pair', 0, 25, null, 25, 25],
+  ['four_corners', '4 Corners 4x4', '4 Corners 4x4 qual course', 'time', 0],
+  ['a2', 'A2', 'Active Shooter Action Course, 2 shots body per position, 20 rds', 'time', 1],
+  ['a3', 'A3', 'Active Shooter Action Course, 3 shots body per position, 30 rds', 'time', 1],
+  ['a2p1', 'A2+1', 'Active Shooter Action Course, 2 body + 1 head per position, 30 rds', 'time', 1],
+  ['h3', 'H3', 'Active Shooter Action Course, 3 shots head per position, 30 rds', 'time', 1],
+  ['cc_qual', 'CC Qual Target', 'CC qual target score (on target / A-zone), 30 rds', 'pair', 0, 25, null, 25, 25],
+  ['fast', 'FAST Drill', 'Concealed: 2 head, reload, 4 body, 25 rds', 'time', 0],
+];
+
+const DEFAULT_SETTINGS = {
+  board_visibility: 'private', // private | members | public
+  procedural_seconds: '3',
+  points_down_seconds: '1',
+  program_name: 'Church Safety Team Training Program',
+};
+
+function openDb(file = ':memory:') {
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+  migrate(db);
+  seedDefaults(db);
+  return db;
+}
+
+function migrate(db) {
+  db.exec('CREATE TABLE IF NOT EXISTS schema_version (v INTEGER NOT NULL)');
+  const row = db.prepare('SELECT v FROM schema_version').get();
+  let v = row ? row.v : 0;
+  if (!row) db.prepare('INSERT INTO schema_version (v) VALUES (0)').run();
+  for (; v < MIGRATIONS.length; v++) {
+    db.exec('BEGIN');
+    try {
+      db.exec(MIGRATIONS[v]);
+      db.prepare('UPDATE schema_version SET v = ?').run(v + 1);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  }
+}
+
+function seedDefaults(db) {
+  const hasItems = db.prepare('SELECT COUNT(*) c FROM items').get().c;
+  if (!hasItems) {
+    const ins = db.prepare(`INSERT INTO items (key,name,detail,kind,sort_order,range_course,pass_value,pass_value2,perfect_value,perfect_value2)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`);
+    DEFAULT_ITEMS.forEach((it, i) => ins.run(it[0], it[1], it[2], it[3], i, it[4], it[5] ?? null, it[6] ?? null, it[7] ?? null, it[8] ?? null));
+  }
+  const setIns = db.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)');
+  for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) setIns.run(k, v);
+}
+
+// Run fn inside a transaction.
+function tx(db, fn) {
+  db.exec('BEGIN');
+  try { const r = fn(); db.exec('COMMIT'); return r; }
+  catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+module.exports = { openDb, tx, MIGRATIONS };

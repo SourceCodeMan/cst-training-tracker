@@ -1,0 +1,62 @@
+'use strict';
+const path = require('node:path');
+const express = require('express');
+const { sessionMiddleware, rateLimiter } = require('./auth');
+const { ApiError } = require('./http');
+
+function createApp({ db, secureCookies = false } = {}) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+  const ctx = { db, secureCookies, loginLimiter: rateLimiter({ max: 10, windowMs: 15 * 60 * 1000 }), signupLimiter: rateLimiter({ max: 20, windowMs: 60 * 60 * 1000 }) };
+  app.locals.ctx = ctx;
+
+  app.use((req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'same-origin',
+      'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    });
+    next();
+  });
+
+  // The PractiScore upload is base64 in JSON, so that route gets a bigger limit.
+  app.use('/api/admin/import', express.json({ limit: '40mb' }));
+  app.use(express.json({ limit: '200kb' }));
+
+  // CSRF defence in depth: cookies are SameSite=Lax, and state-changing requests must be JSON
+  // from our own origin.
+  app.use('/api', (req, res, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+    const origin = req.headers.origin;
+    if (origin) {
+      let host; try { host = new URL(origin).host; } catch { host = ''; }
+      if (host !== req.headers.host) return res.status(403).json({ error: 'Cross-origin request blocked' });
+    }
+    const hasBody = Number(req.headers['content-length'] || 0) > 0 || req.headers['transfer-encoding'];
+    if (hasBody && !req.is('application/json')) return res.status(415).json({ error: 'JSON required' });
+    next();
+  });
+
+  app.use('/api', sessionMiddleware(db));
+  app.use('/api/auth', require('./routes/auth')(ctx));
+  app.use('/api', require('./routes/data')(ctx));
+  app.use('/api/admin', require('./routes/admin')(ctx));
+  app.use('/api/admin/import', require('./routes/imports')(ctx));
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
+
+  app.get('/healthz', (_req, res) => { db.prepare('SELECT 1').get(); res.json({ ok: true }); });
+  app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'], maxAge: 0 }));
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, _next) => {
+    if (err instanceof ApiError) return res.status(err.status).json({ error: err.message });
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Upload too large' });
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
+    if (err && /UNIQUE constraint failed/.test(err.message)) return res.status(409).json({ error: 'That already exists' });
+    console.error(err);
+    res.status(500).json({ error: 'Something went wrong' });
+  });
+  return app;
+}
+module.exports = { createApp };
