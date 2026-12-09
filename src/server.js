@@ -1,4 +1,9 @@
 'use strict';
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (major < 22 || (major === 22 && minor < 13)) {
+  console.error(`This app needs Node.js 22.13 or newer (you have ${process.versions.node}). Install the current LTS from https://nodejs.org and try again.`);
+  process.exit(1);
+}
 const fs = require('node:fs');
 const path = require('node:path');
 const { openDb } = require('./db');

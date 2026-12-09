@@ -1,6 +1,6 @@
 'use strict';
 // Fictional demo data shaped like the posted sheet. Safe to run on a throwaway DB.
-//   DATA_DIR=./data-demo npm run seed:demo
+//   npm run demo   (loads this into ./data-demo once, then starts the site)
 const path = require('node:path');
 const { openDb } = require('../src/db');
 const { hashPassword } = require('../src/auth');
@@ -38,7 +38,10 @@ function seedDemo(db) {
 module.exports = { seedDemo };
 
 if (require.main === module) {
-  const db = openDb(path.join(process.env.DATA_DIR || path.join(__dirname, '..', 'data-demo'), 'cst.db'));
+  const dir = process.env.DATA_DIR || path.join(__dirname, '..', 'data-demo');
+  require('node:fs').mkdirSync(dir, { recursive: true });
+  const db = openDb(path.join(dir, 'cst.db'));
+  if (db.prepare('SELECT COUNT(*) n FROM users').get().n) { console.log('Demo data is already loaded in', dir); process.exit(0); }
   seedDemo(db);
   console.log('Demo data loaded. Logins (password "demo-password"): admin@example.test, church@example.test, shooter@example.test');
 }

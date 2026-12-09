@@ -3,19 +3,26 @@
 Tablet-friendly tracker for a Church Safety Team training program: a digital version of the posted *Defensive Pistol Qualification* sheet, a range-day score entry screen (the clipboard), and logins for participants, churches/businesses, and program admins.
 
 ## Run it
-Requires Node 22.13+.
-```bash
-npm install
-ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a-long-password' npm start     # http://localhost:3000
-```
-Data lives in `./data/cst.db` (set `DATA_DIR` to move it). `npm run backup` writes a consistent copy to `./backups/` (safe while the server runs).
+Requires **Node.js 22.13 or newer** (`node -v` to check; get the LTS from nodejs.org).
 
-Try it with fictional demo data:
-```bash
-DATA_DIR=./data-demo npm run seed:demo
-DATA_DIR=./data-demo PORT=3111 npm start
-# admin@example.test / church@example.test / shooter@example.test, password: demo-password
+**Try it with fictional demo data** (same on Windows, Mac, Linux):
 ```
+npm install
+npm run demo
+```
+Open http://localhost:3000 and sign in as `admin@example.test`, `church@example.test` or `shooter@example.test`, password `demo-password`. Demo data lives in `./data-demo`; delete that folder to start over.
+
+**Run it for real** (empty database in `./data`, your own admin):
+
+PowerShell:
+```powershell
+$env:ADMIN_EMAIL="you@example.com"; $env:ADMIN_PASSWORD="a-long-password"; npm start
+```
+Mac/Linux:
+```bash
+ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a-long-password' npm start
+```
+Set `DATA_DIR` to keep the database elsewhere and `PORT` to change the port. `npm run backup` writes a consistent copy to `./backups/` (safe while the server runs).
 
 ## What's here
 - **My Scores**: each participant's best per course, history, their own goal per course, and their church's goal.
