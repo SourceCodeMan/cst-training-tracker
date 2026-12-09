@@ -19,13 +19,13 @@ export function login(el) {
     field('Password', 'password', { type: 'password', autocomplete: 'current-password', required: true })], 'Sign in',
   async (v) => { await A.post('/auth/login', v); await refreshMe(); navigate('#/'); },
   [h('p', { class: 'muted', style: 'margin-top:1rem' }, 'New here? ', h('a', { href: '#/signup' }, 'Create an account'), '.'),
-    h('p', { class: 'muted small' }, 'Forgot your password? Ask your church leader or the program admin for a reset link.')]));
+    h('p', { class: 'muted small' }, 'Forgot your password? Ask your organization leader or the program admin for a reset link.')]));
 }
 
 const ROLES = [
-  ['shooter', 'Shooter', 'Free. Track my scores in the classes I\u2019m in, with or without a church.'],
-  ['leader', 'Church or team leader', 'Set up my church or team, add our people and see their scores.'],
-  ['instructor', 'Instructor', 'Run training sessions: add churches and shooters, set classes and see everyone\u2019s results.'],
+  ['shooter', 'Shooter', 'Free. Track my scores in the classes I\u2019m in, with or without an organization.'],
+  ['leader', 'Organization leader', 'Set up my organization, add our people and see their scores.'],
+  ['instructor', 'Instructor', 'Run training sessions: add organizations and shooters, set classes and see everyone\u2019s results.'],
 ];
 export function signup(el) {
   let role = 'shooter';
@@ -33,12 +33,12 @@ export function signup(el) {
   const help = (t) => h('span', { class: 'muted small', style: 'font-weight:400;margin-top:.25rem;display:block' }, t);
   const drawExtra = () => {
     extra.replaceChildren(
-      role === 'shooter' ? h('label', { class: 'field' }, h('span', null, 'Church join code or personal code (optional)'), h('input', { name: 'code', autocapitalize: 'characters', autocomplete: 'off', placeholder: 'e.g. K7F2QX' }),
-        help('Your church leader can give you this. Leave it blank if you don\u2019t have one: a church or instructor can add you later using the address you sign up with.'))
-      : role === 'leader' ? h('label', { class: 'field' }, h('span', null, 'Name of your church or team'), h('input', { name: 'org_name', autocomplete: 'organization', required: true, placeholder: 'e.g. Grace Fellowship Safety Team' }),
-        help('This creates your church or team with you as its leader. You\u2019ll get a join code to share with your members. You are also added to its roster so you can track your own scores.'))
+      role === 'shooter' ? h('label', { class: 'field' }, h('span', null, 'Organization join code or personal code (optional)'), h('input', { name: 'code', autocapitalize: 'characters', autocomplete: 'off', placeholder: 'e.g. K7F2QX' }),
+        help('Your organization leader can give you this. Leave it blank if you don\u2019t have one: an organization or instructor can add you later using the address you sign up with.'))
+      : role === 'leader' ? h('label', { class: 'field' }, h('span', null, 'Name of your organization'), h('input', { name: 'org_name', autocomplete: 'organization', required: true, placeholder: 'e.g. Grace Fellowship Safety Team' }),
+        help('This creates your organization with you as its leader. You\u2019ll get a join code to share with your members. You are also added to its roster so you can track your own scores.'))
       : h('label', { class: 'field' }, h('span', null, 'Your training business (optional)'), h('input', { name: 'business_name', autocomplete: 'organization', placeholder: 'e.g. Reyes Range Safety' }),
-        help('Shown to the churches and shooters in your sessions. Next you\u2019ll create a session and add churches to it.')));
+        help('Shown to the organizations and shooters in your sessions. Next you\u2019ll create a session and add organizations to it.')));
   };
   const picker = h('fieldset', { class: 'role-pick' }, h('legend', null, 'I\u2019m signing up as'),
     ROLES.map(([k, label, desc]) => h('label', { class: 'role-opt' },
@@ -58,7 +58,7 @@ export function signup(el) {
     const r = await A.post('/auth/signup', v);
     await refreshMe();
     const me = state.me;
-    if (v.role === 'leader' && me.roles.orgAdminOf.length) { navigate('#/church/' + me.roles.orgAdminOf[0].id + '/settings'); toast('Your church is set up. Share the join code with your members.'); }
+    if (v.role === 'leader' && me.roles.orgAdminOf.length) { navigate('#/church/' + me.roles.orgAdminOf[0].id + '/settings'); toast('Your organization is set up. Share the join code with your members.'); }
     else if (v.role === 'instructor') { navigate('#/sessions'); toast('You\u2019re an instructor. Create your first session.'); }
     else navigate('#/');
     if (r.warning) toast(r.warning, true);

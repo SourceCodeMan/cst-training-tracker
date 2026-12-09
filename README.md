@@ -1,6 +1,6 @@
 # Safety Team Training Tracker
 
-Tablet-friendly tracker for a safety team training program (churches or businesses): a digital version of the posted *Defensive Pistol Qualification* sheet, a range-day score entry screen (the clipboard), and logins for participants, churches/businesses, and program admins.
+Tablet-friendly tracker for a safety team training program (businesses, agencies, churches and other teams, and the instructors who run their courses): a digital version of the posted *Defensive Pistol Qualification* sheet, a range-day score entry screen (the clipboard), and logins for participants, organizations/businesses, and program admins.
 
 ## Run it
 Requires **Node.js 22.13 or newer** (`node -v` to check; get the LTS from nodejs.org).
@@ -10,7 +10,7 @@ Requires **Node.js 22.13 or newer** (`node -v` to check; get the LTS from nodejs
 npm install
 npm run demo
 ```
-Open http://localhost:3000 and sign in as `admin@example.test`, `church@example.test` or `shooter@example.test`, password `demo-password`. Demo data lives in `./data-demo`; delete that folder to start over.
+Open http://localhost:3000 and sign in as `admin@example.test`, `instructor@example.test`, `church@example.test` (an organization leader), `ro@example.test` (range officer) or `shooter@example.test`, password `demo-password`. Demo data lives in `./data-demo`; delete that folder to start over.
 
 **Run it for real** (empty database in `./data`, your own admin):
 
@@ -25,14 +25,14 @@ ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a-long-password' npm start
 Set `DATA_DIR` to keep the database elsewhere and `PORT` to change the port. `npm run backup` writes a consistent copy to `./backups/` (safe while the server runs).
 
 ## What's here
-- **My Scores**: each participant's best per course, history, their own goal per course, and their church's goal.
-- **Team Board**: the sheet. One row per person, sortable by any course, search/filter by church, CSV export, print layout.
-- **My Church**: scoreboard scoped to the church, church-wide goal row, roster with personal sign-up codes, join code, co-admins.
-- **Range Entry** (range officers and admins): big-button version of the clipboard (church, name, gun/sights, course, raw time, procedurals, points down, final). Works through Wi-Fi drops; the app itself also opens offline once it has been loaded.
+- **My Scores**: each participant's best per course, history, their own goal per course, and their organization's goal.
+- **Team Board**: the sheet. One row per person, sortable by any course, search/filter by organization, CSV export, print layout.
+- **My Organization**: scoreboard scoped to the organization, organization-wide goal row, roster with personal sign-up codes, join code, co-admins.
+- **Range Entry** (range officers and admins): big-button version of the clipboard (organization, name, gun/sights, course, raw time, procedurals, points down, final). Works through Wi-Fi drops; the app itself also opens offline once it has been loaded.
 - **TV mode** (`#/kiosk`): full-screen board for the range lobby, refreshes every minute.
 - **Seasons**: the board and profiles show one calendar year at a time (or all time).
-- **Accounts**: anyone can join a church with its join code, change their password, or delete their account. Admins hand out one-time password reset links (no email server needed yet).
-- **Admin**: people (merge duplicates, filter by expiring CWP permits), churches, users and roles, courses and thresholds, **imports (roster CSV, PractiScore `.psc`, results CSV)**, settings, billing stub, audit log and user feedback.
+- **Accounts**: anyone can join an organization with its join code, change their password, or delete their account. Admins hand out one-time password reset links (no email server needed yet).
+- **Admin**: people (merge duplicates, filter by expiring CWP permits), organizations, users and roles, courses and thresholds, **imports (roster CSV, PractiScore `.psc`, results CSV)**, settings, billing stub, audit log and user feedback.
 
 ## Test
 ```bash
@@ -53,10 +53,10 @@ A `Dockerfile` is included (mount a volume at `/data`, put it behind HTTPS; `COO
 - **Paper score sheet photos** (Admin > Import > 3): `ANTHROPIC_API_KEY`, a Claude Console API key (console.anthropic.com > API keys). The photo, course names and roster names are sent to Anthropic's API to read the sheet; nothing is imported until an admin imports the CSV.
 
 ## Data retention
-Removing a person or church archives it: it drops off rosters, sign-up and boards, and can be restored. Archived records (and their scores) are kept for 5 years, then removed for good by an hourly sweep (`src/retention.js`). A record with no history at all (a typo or duplicate) is removed straight away.
+Removing a person or organization archives it: it drops off rosters, sign-up and boards, and can be restored. Archived records (and their scores) are kept for 5 years, then removed for good by an hourly sweep (`src/retention.js`). A record with no history at all (a typo or duplicate) is removed straight away.
 
 ## Tests
 - `npm run test:unit`, `npm run test:api`: fast, no browser.
 - `npm run test:e2e`, `npm run test:uat`: tablet-sized browser flows and end-user journeys (report in `test-results/uat-report.html`).
-- `npm run test:buttons`: signs in as each kind of user (visitor, church shooter, independent shooter, church leader, range officer, program admin) and presses every button and link on every page they can reach. Report in `test-results/button-sweep.html`.
+- `npm run test:buttons`: signs in as each kind of user (visitor, organization shooter, independent shooter, organization leader, range officer, program admin) and presses every button and link on every page they can reach. Report in `test-results/button-sweep.html`.
 - Browser tests use Playwright's Chromium if installed, otherwise the machine's Chrome.

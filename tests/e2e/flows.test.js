@@ -27,7 +27,7 @@ test('new participant: sign up with a church code, see empty progress, then see 
   await page.getByLabel('Your name').fill('Tess Newcomer');
   await page.getByLabel('Email').fill('tess@example.test');
   await page.getByLabel('Password (8+ characters)').fill('a-good-password');
-  await page.getByLabel('Church join code').fill(code.toLowerCase());
+  await page.getByLabel('Organization join code').fill(code.toLowerCase());
   await page.getByRole('button', { name: 'Create account' }).tap();
   await page.getByText('Please agree to the Terms of Use').waitFor();
   await page.getByLabel(/I agree to the Terms of Use/).check();
@@ -178,7 +178,7 @@ test('team board (admin): sorted by A2 by default, header taps re-sort, search a
   await page.goto2('board');
   await page.locator('table.board').waitFor();
   const headers = await page.locator('table.board thead th').allInnerTexts();
-  for (const h of ['Name', 'Church', 'A2', 'A3', 'A2+1', 'H3', '4 Corners 4x4', 'R.O. Target Qual', 'CC Qual Target', 'FAST Drill']) assert.ok(headers.some((t) => t.includes(h)), 'missing column ' + h);
+  for (const h of ['Name', 'Organization', 'A2', 'A3', 'A2+1', 'H3', '4 Corners 4x4', 'R.O. Target Qual', 'CC Qual Target', 'FAST Drill']) assert.ok(headers.some((t) => t.includes(h)), 'missing column ' + h);
   const a2col = headers.findIndex((t) => t.startsWith('A2\n') || t === 'A2' || t.startsWith('A2 '));
   const vals = async () => (await page.locator('table.board tbody tr').evaluateAll((trs, i) => trs.map((tr) => parseFloat(tr.children[i].textContent)), a2col)).filter((v) => !Number.isNaN(v));
   const asc = await vals();
@@ -193,7 +193,7 @@ test('team board (admin): sorted by A2 by default, header taps re-sort, search a
   await page.waitForFunction(() => document.querySelectorAll('table.board tbody tr').length === 1);
   await page.getByLabel('Search').fill('');
   await page.waitForFunction(() => document.querySelectorAll('table.board tbody tr').length > 5);
-  await page.getByLabel('Filter by church').selectOption('Riverside Chapel');
+  await page.getByLabel('Filter by organization').selectOption('Riverside Chapel');
   const orgs = await page.locator('table.board tbody td.org').allInnerTexts();
   assert.ok(orgs.length > 0 && orgs.every((o) => o === 'Riverside Chapel'));
   noErrors(page);
@@ -217,7 +217,7 @@ test('board marks qualified/perfect cells with colour AND a symbol, and shows ea
 test('church admin: scoped to their church, sets a church goal, adds a person with a claim code, removes them', async () => {
   const page = await tabletPage(e2e);
   await signIn(page, e2e, 'church@example.test');
-  assert.deepEqual(await page.locator('.tabs a').allInnerTexts(), ['Team Board', 'My Church']);
+  assert.deepEqual(await page.locator('.tabs a').allInnerTexts(), ['Team Board', 'My Organization']);
   await page.getByRole('heading', { name: 'Riverside Chapel' }).waitFor();
   await page.locator('table.board').waitFor();
   const names = await page.locator('table.board tbody td.name').allInnerTexts();
@@ -225,14 +225,14 @@ test('church admin: scoped to their church, sets a church goal, adds a person wi
   const orgNames = new Set((await e2e.db.prepare("SELECT p.name FROM people p JOIN orgs o ON o.id=p.org_id WHERE o.name='Riverside Chapel'").all()).map((r) => r.name));
   assert.ok(names.every((n) => orgNames.has(n)), 'only own church shown');
 
-  const goal = page.getByLabel('Church goal for A2', { exact: true });
+  const goal = page.getByLabel('Organization goal for A2', { exact: true });
   await goal.fill('55');
   await goal.press('Tab');
-  await page.getByText('Church goal saved').waitFor();
+  await page.getByText('Organization goal saved').waitFor();
   await page.waitForTimeout(250);
   const foot = await page.locator('table.board tfoot').innerText();
-  assert.match(foot, /Meeting church goal/);
-  assert.match(await page.locator('table.board tbody').innerText(), /church goal 55\.00/);
+  assert.match(foot, /Meeting organization goal/);
+  assert.match(await page.locator('table.board tbody').innerText(), /organization goal 55\.00/);
   await shot(page, '08-church-scores');
 
   await page.getByRole('link', { name: 'Roster' }).tap();
@@ -251,7 +251,7 @@ test('participant sees their church goal on their own card', async () => {
   const page = await tabletPage(e2e);
   await signIn(page, e2e, 'shooter@example.test'); // Alex Morgan, Riverside Chapel
   await page.getByRole('heading', { name: 'Alex Morgan' }).waitFor();
-  assert.match(await page.locator('.card', { has: page.getByRole('heading', { name: 'A2', exact: true }) }).innerText(), /Church goal: 55\.00/);
+  assert.match(await page.locator('.card', { has: page.getByRole('heading', { name: 'A2', exact: true }) }).innerText(), /Organization goal: 55\.00/);
   await shot(page, '10-my-scores-full');
   assert.deepEqual(await smallTargets(page, 40), []);
   assert.equal(await noHorizontalScroll(page), true);
@@ -263,7 +263,7 @@ test('every admin tab loads without errors', async () => {
   for (const tab of ['people', 'churches', 'users', 'courses', 'import', 'settings', 'billing', 'activity']) {
     await page.goto2('admin/' + tab);
     await page.locator('.subtabs a[aria-current="page"]').waitFor();
-    assert.equal(await page.locator('.subtabs a[aria-current="page"]').innerText(), { people: 'People', churches: 'Churches', users: 'Users & roles', courses: 'Courses', import: 'Import', settings: 'Settings', billing: 'Billing', activity: 'Activity & feedback' }[tab]);
+    assert.equal(await page.locator('.subtabs a[aria-current="page"]').innerText(), { people: 'People', churches: 'Organizations', users: 'Users & roles', courses: 'Courses', import: 'Import', settings: 'Settings', billing: 'Billing', activity: 'Activity & feedback' }[tab]);
     await page.waitForFunction(() => !document.querySelector('.loading'));
     assert.equal(await noHorizontalScroll(page), true, tab + ' overflows');
     if (tab === 'import') await shot(page, '11-admin-import');

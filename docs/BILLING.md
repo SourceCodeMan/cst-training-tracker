@@ -3,12 +3,12 @@
 Prices are $0 for now and nothing is charged. Stripe is wired in **test mode** so it can be switched on once prices are decided.
 
 ## How it works
-- A church leader opens **My Church > Church settings > Plan** and picks Starter (up to 25), Team (up to 100) or Program (unlimited).
+- An organization leader opens **My Organization > Organization settings > Plan** and picks Starter (up to 25), Team (up to 100) or Program (unlimited).
 - That opens Stripe Checkout (Stripe's own page; we never see card numbers).
-- Stripe calls `POST /api/stripe/webhook`. The app checks the signature, then sets the church's plan and status (`active`, `past_due`, `canceled`) in `billing_accounts`. Each event is applied once even if Stripe repeats it.
+- Stripe calls `POST /api/stripe/webhook`. The app checks the signature, then sets the organization's plan and status (`active`, `past_due`, `canceled`) in `billing_accounts`. Each event is applied once even if Stripe repeats it.
 - **Manage billing** opens Stripe's customer portal (change card, invoices, cancel).
-- `canAddPeople()` enforces it: a church that is `past_due` or `canceled`, or at its plan's limit, can't add people. Existing data stays visible.
-- The program admin can still set any church's plan by hand under **Admin > Billing** (e.g. to comp a church).
+- `canAddPeople()` enforces it: an organization that is `past_due` or `canceled`, or at its plan's limit, can't add people. Existing data stays visible.
+- The program admin can still set any organization's plan by hand under **Admin > Billing** (e.g. to comp an organization).
 
 ## What to set up in Stripe (test mode first)
 1. In the Stripe Dashboard, switch on **Test mode**.
@@ -32,4 +32,4 @@ A live key (`sk_live_...`) is refused unless `STRIPE_ALLOW_LIVE=1` is also set, 
 
 ## Still to decide
 - The real prices and tier sizes (the public Pricing page shows $0 until `PRICES_FINAL` is set in `public/js/views/marketing.js`).
-- Whether a lapsed church becomes read-only (today only adding people is blocked).
+- Whether a lapsed organization becomes read-only (today only adding people is blocked).

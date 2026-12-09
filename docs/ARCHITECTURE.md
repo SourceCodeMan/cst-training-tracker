@@ -8,13 +8,13 @@ One account can hold any combination.
 | Role | How it's granted | Can |
 |---|---|---|
 | Participant | Sign-up creates a roster profile (or claims one with a personal code) | See own scores and history, set own goals, edit own profile |
-| Church / business admin | Program admin grants it (Admin > Users), per church | See and edit their church's roster, see its scoreboard, set the church-wide goal, set goals for members, manage join code and co-admins |
+| Organization admin | Program admin grants it (Admin > Users), per organization | See and edit their organization's roster, see its scoreboard, set the organization-wide goal, set goals for members, manage join code and co-admins |
 | Range officer | Program admin ticks it (Admin > Users) | Range Entry only: find/add shooters, log runs, edit or delete runs *they* entered. No settings, imports or user management |
 | Program admin | Created with `npm run create-admin` or `ADMIN_EMAIL`/`ADMIN_PASSWORD` env, then toggled in Admin > Users | Everything, plus range-day score entry, imports, courses, settings, billing |
 
-Passwords: there is no email server yet, so a program admin creates a one-time reset link (Admin > Users, valid 24h, stored hashed) and passes it on by text. Using it signs out every other session. Anyone can delete their own account; their scores stay on the roster, unlinked, so church records are not lost.
+Passwords: there is no email server yet, so a program admin creates a one-time reset link (Admin > Users, valid 24h, stored hashed) and passes it on by text. Using it signs out every other session. Anyone can delete their own account; their scores stay on the roster, unlinked, so organization records are not lost.
 
-Visibility of the *whole-team* board is a setting: `private` (default), `members`, or `public`. SC CWP expiry dates are only ever shown to the person, their church admins, and program admins.
+Visibility of the *whole-team* board is a setting: `private` (default), `members`, or `public`. SC CWP expiry dates are only ever shown to the person, their organization admins, and program admins.
 
 ## The board
 `results` holds every attempt; the board shows the **best per person per course**. Cell colours mirror the posted sheet: yellow = perfect, green = qualified. In the photo the green cells were not a pure time threshold, so qualification is: explicit `qualified` flag on a run if set, otherwise the course's thresholds (Admin > Courses), otherwise no colour. Colour is always paired with a symbol (star/check) for colour-blind readers and B/W printing.
@@ -41,4 +41,4 @@ Range-day saves go to a queue in the tablet's localStorage if the network drops,
 Schema changes are append-only migrations in `src/db.js`, tested against every older version. `npm run backup` uses SQLite `VACUUM INTO` for a consistent copy while running. Expired sessions and reset links are purged hourly.
 
 ## Billing (not charging yet; see docs/BILLING.md)
-`billing_accounts` already exists (owner = church *or* person, plan, status, seat limit, provider ids) and every "add a person" path (sign-up with a join code, church admin add, admin add, roster import) goes through `billing.canAddPeople()`. Turning billing on later is a change in one place plus a payment provider.
+`billing_accounts` already exists (owner = organization *or* person, plan, status, seat limit, provider ids) and every "add a person" path (sign-up with a join code, organization admin add, admin add, roster import) goes through `billing.canAddPeople()`. Turning billing on later is a change in one place plus a payment provider.

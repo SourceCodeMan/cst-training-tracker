@@ -1,3 +1,3 @@
-name,email,church,course,raw_time,procedurals,points_down,date
-Jane Doe,jane@example.com,Grace Church,A2,41.30,0,1,2026-12-08
-John Smith,,Grace Church,H3,62.10,1,0,2026-12-08
+name,email,organization,course,raw_time,procedurals,points_down,date
+Jane Doe,jane@example.com,Acme Security,A2,41.30,0,1,2026-12-08
+John Smith,,Acme Security,H3,62.10,1,0,2026-12-08

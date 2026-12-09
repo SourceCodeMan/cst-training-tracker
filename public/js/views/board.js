@@ -19,7 +19,7 @@ export function boardTable(data, opts = {}) {
     return h('th', { class: cls, scope: 'col', 'aria-sort': active ? (opts.dir === 'desc' ? 'descending' : 'ascending') : 'none' },
       h('button', { type: 'button', onclick: () => opts.onSort && opts.onSort(key), title: 'Sort by ' + label }, label, active ? (opts.dir === 'desc' ? ' ▼' : ' ▲') : '', sub && h('small', null, sub)));
   };
-  const head = h('tr', null, th('Name', 'name', 'name th-info'), showOrg && th('Church', 'org', 'th-info'), showCwp && th('SC CWP', 'cwp', 'th-info', 'expires'),
+  const head = h('tr', null, th('Name', 'name', 'name th-info'), showOrg && th('Organization', 'org', 'th-info'), showCwp && th('SC CWP', 'cwp', 'th-info', 'expires'),
     items.map((it) => th(it.name, it.key, groupClass(it.key), SUBTITLE[it.key])));
 
   const body = shown.map((r) => h('tr', { class: r.mine ? 'mine' : '' },
@@ -35,7 +35,7 @@ export function boardTable(data, opts = {}) {
   foot.push(h('tr', null, h('th', { colspan: colspanBefore, scope: 'row', style: 'text-align:left' }, 'Completed'), items.map((it) => h('td', null, `${summary[it.key].withResult}/${summary[it.key].total}`))));
   foot.push(h('tr', null, h('th', { colspan: colspanBefore, scope: 'row', style: 'text-align:left' }, 'Qualified'), items.map((it) => h('td', null, it.kind === 'check' ? '' : `${summary[it.key].passing}`))));
   foot.push(h('tr', null, h('th', { colspan: colspanBefore, scope: 'row', style: 'text-align:left' }, 'Average'), items.map((it) => h('td', null, summary[it.key].avg == null ? '' : it.kind === 'time' ? fmtTime(summary[it.key].avg) : summary[it.key].avg.toFixed(1)))));
-  if (data.scope.type === 'org') foot.push(h('tr', null, h('th', { colspan: colspanBefore, scope: 'row', style: 'text-align:left' }, 'Meeting church goal'),
+  if (data.scope.type === 'org') foot.push(h('tr', null, h('th', { colspan: colspanBefore, scope: 'row', style: 'text-align:left' }, 'Meeting organization goal'),
     items.map((it) => h('td', null, summary[it.key].goal ? `${summary[it.key].meetingGoal}/${summary[it.key].total}` : ''))));
 
   return h('div', { class: 'boardwrap' }, h('table', { class: 'board' }, h('thead', null, head), h('tbody', null, body), h('tfoot', null, foot)));
@@ -49,7 +49,7 @@ function goalFor(c, scope) {
 }
 function cell(it, c, scope) {
   const b = c.best, g = goalFor(c, scope);
-  const note = g && h('span', { class: 'g ' + (g.met ? 'met' : 'unmet') }, `${g.church ? 'church ' : ''}goal ${fmtGoal(it, g.goal)}`, g.met ? ' \u2713' : '');
+  const note = g && h('span', { class: 'g ' + (g.met ? 'met' : 'unmet') }, `${g.church ? 'organization ' : ''}goal ${fmtGoal(it, g.goal)}`, g.met ? ' \u2713' : '');
   if (!b) return h('td', { class: 'empty' }, note);
   const cls = c.status || '';
   return h('td', { class: cls, title: c.status === 'perfect' ? 'Perfect' : c.status === 'pass' ? 'Qualified' : '' }, fmtValue(it, b),
@@ -57,14 +57,14 @@ function cell(it, c, scope) {
 }
 
 function goalRow(data, opts, colspanBefore) {
-  return h('tr', { class: 'goals noprint' }, h('th', { colspan: colspanBefore, scope: 'row', style: 'text-align:left;background:#fff7dd' }, 'Church goal'),
+  return h('tr', { class: 'goals noprint' }, h('th', { colspan: colspanBefore, scope: 'row', style: 'text-align:left;background:#fff7dd' }, 'Organization goal'),
     data.items.map((it) => {
       if (it.kind === 'check') return h('td', null);
       const g = data.orgGoals[it.key];
-      const a = h('input', { inputmode: 'decimal', value: g ? String(g.value) : '', 'aria-label': `Church goal for ${it.name}`, placeholder: '—' });
-      const b = it.kind === 'pair' ? h('input', { class: 's2', inputmode: 'numeric', value: g && g.value2 != null ? String(g.value2) : '', 'aria-label': `Church A-zone goal for ${it.name}`, placeholder: 'A' }) : null;
+      const a = h('input', { inputmode: 'decimal', value: g ? String(g.value) : '', 'aria-label': `Organization goal for ${it.name}`, placeholder: '—' });
+      const b = it.kind === 'pair' ? h('input', { class: 's2', inputmode: 'numeric', value: g && g.value2 != null ? String(g.value2) : '', 'aria-label': `Organization A-zone goal for ${it.name}`, placeholder: 'A' }) : null;
       const save = async () => {
-        try { await A.put(`/orgs/${opts.orgId}/goals/${it.key}`, { value: a.value.trim() || null, value2: b ? (b.value.trim() || null) : null }); toast('Church goal saved'); opts.onChange && opts.onChange(); }
+        try { await A.put(`/orgs/${opts.orgId}/goals/${it.key}`, { value: a.value.trim() || null, value2: b ? (b.value.trim() || null) : null }); toast('Organization goal saved'); opts.onChange && opts.onChange(); }
         catch (e) { toast(e.message, true); }
       };
       [a, b].forEach((i) => i && i.addEventListener('change', save));
@@ -89,7 +89,7 @@ export function sessionPicker(data, onChange) {
 export function noSessionCard() {
   const code = h('input', { placeholder: 'Session code (optional)', 'aria-label': 'Session code', autocapitalize: 'characters', style: 'flex:1' });
   return h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'You’re not in a session yet'),
-    h('p', null, 'Boards show the people in your training sessions. You join one when your instructor adds you or your church. Some instructors also hand out a session code:'),
+    h('p', null, 'Boards show the people in your training sessions. You join one when your instructor adds you or your organization. Some instructors also hand out a session code:'),
     h('div', { class: 'row' }, code, h('button', { class: 'btn', onclick: async () => {
       try { await A.post('/sessions/enroll', { code: code.value }); const m = await import('../main.js'); await m.refreshMe(); toast('You joined the session'); m.render(); } catch (e) { toast(e.message, true); }
     } }, 'Join session')));
@@ -126,7 +126,7 @@ function summarizeRows(rows, items) {
 export async function teamBoard(el) {
   const { state } = await import('../main.js');
   const me = state.me;
-  // "My church": the leader's church, else the shooter's own. Program admins and instructors pick from a list instead.
+  // "My church": the leader's organization, else the shooter's own. Program admins and instructors pick from a list instead.
   const mine = me.roles.orgAdminOf[0] || (me.person && me.person.org) || null;
   let sort = 'a2', dir = 'asc', search = '', churchFilter = '', session = '', scope = mine && !me.roles.admin ? 'mine' : 'all';
   const area = h('div'), title = h('h1', { style: 'margin:0' }, 'Team Board'), sub = h('div', { class: 'muted small' }), controls = h('div', { class: 'row noprint', style: 'margin-bottom:.7rem' });
@@ -148,9 +148,9 @@ export async function teamBoard(el) {
     if (churchFilter && !churches.includes(churchFilter)) churchFilter = '';
     const seg = (val, label) => h('button', { class: 'btn small ' + (scope === val ? '' : 'secondary'), 'aria-pressed': String(scope === val), onclick: async () => { scope = val; churchFilter = ''; await load(); } }, label);
     controls.replaceChildren(...[h('div', { class: 'grow' }, title, sub),
-      mine ? h('div', { class: 'row', role: 'group', 'aria-label': 'Whose scores', style: 'gap:.3rem' }, seg('mine', 'My church'), seg('all', 'Everyone in session')) : null,
-      h('div', { style: 'width:13rem' }, h('input', { type: 'search', placeholder: 'Search name or church', 'aria-label': 'Search', value: search, oninput: debounce((e) => { search = e.target.value; draw(); }, 150) })),
-      scope === 'all' && churches.length > 1 ? h('div', { style: 'width:12rem' }, h('select', { 'aria-label': 'Filter by church', onchange: (e) => { churchFilter = e.target.value; draw(); } }, h('option', { value: '' }, 'All churches'), churches.map((c) => h('option', { value: c, selected: c === churchFilter }, c)))) : null,
+      mine ? h('div', { class: 'row', role: 'group', 'aria-label': 'Whose scores', style: 'gap:.3rem' }, seg('mine', 'My organization'), seg('all', 'Everyone in session')) : null,
+      h('div', { style: 'width:13rem' }, h('input', { type: 'search', placeholder: 'Search name or organization', 'aria-label': 'Search', value: search, oninput: debounce((e) => { search = e.target.value; draw(); }, 150) })),
+      scope === 'all' && churches.length > 1 ? h('div', { style: 'width:12rem' }, h('select', { 'aria-label': 'Filter by organization', onchange: (e) => { churchFilter = e.target.value; draw(); } }, h('option', { value: '' }, 'All organizations'), churches.map((c) => h('option', { value: c, selected: c === churchFilter }, c)))) : null,
       sessionPicker(data, async (v) => { session = v; await load(); }),
       h('button', { class: 'btn secondary', onclick: () => { location.href = '/api/board.csv?' + query(); } }, 'Export CSV'), h('button', { class: 'btn secondary', onclick: () => window.print() }, 'Print'), h('a', { class: 'btn secondary', href: '#/kiosk/' + session }, 'TV mode')].filter(Boolean));
     draw();
