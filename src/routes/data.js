@@ -146,7 +146,11 @@ module.exports = (ctx) => {
     const id = toId(req.params.id); const o = getOrg(id); mustOrgAdmin(req, id);
     const admins = db.prepare('SELECT u.id,u.name,u.email FROM org_admins a JOIN users u ON u.id=a.user_id WHERE a.org_id=? ORDER BY u.name').all(id);
     const roster = db.prepare('SELECT id,name,email,cwp_exp,user_id IS NOT NULL AS has_account, claim_code FROM people WHERE org_id=? AND active=1 ORDER BY name').all(id);
-    res.json({ org: orgView(o, true), admins, roster: roster.map((p) => ({ ...p, cwp_status: permitInfo(db, p.cwp_exp), has_account: !!p.has_account, claim_code: p.has_account ? undefined : p.claim_code })) });
+    const ids = realm.orgSessionIds(db, id);
+    const sessions = ids.length ? db.prepare(`SELECT s.id,s.name,s.starts_on,s.ends_on,s.archived_at IS NOT NULL AS archived,COALESCE(u.business_name,u.name,'Program') AS instructor,
+      (SELECT COUNT(*) FROM session_orgs x WHERE x.session_id=s.id) AS churches
+      FROM training_sessions s LEFT JOIN users u ON u.id=s.owner_user_id WHERE s.id IN (${ids.map(() => '?').join(',')}) ORDER BY COALESCE(s.starts_on,s.created_at) DESC`).all(...ids).map((x) => ({ ...x, archived: !!x.archived })) : [];
+    res.json({ org: orgView(o, true), admins, sessions, roster: roster.map((p) => ({ ...p, cwp_status: permitInfo(db, p.cwp_exp), has_account: !!p.has_account, claim_code: p.has_account ? undefined : p.claim_code })) });
   });
 
   r.patch('/orgs/:id', requireUser, (req, res) => {

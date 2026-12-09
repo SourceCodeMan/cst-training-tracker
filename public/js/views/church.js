@@ -36,7 +36,7 @@ function logoCard(org, d) {
     h('p', { class: 'muted' }, 'Shows at the top of every page for your church leaders and shooters. A PNG with a transparent background looks best; it is resized automatically.'),
     preview, h('label', { class: 'field', style: 'margin-top:.7rem' }, h('span', null, d.org.logo_url ? 'Replace logo' : 'Upload a logo'), input));
 }
-import { boardTable, legend, seasonPicker } from './board.js';
+import { boardTable, legend, sessionPicker } from './board.js';
 import { fmtClock, fmtDay, DAYS } from '../util.js';
 
 export async function churchPage(el, params) {
@@ -48,25 +48,29 @@ export async function churchPage(el, params) {
 
   const picker = orgs.length > 1 && h('select', { 'aria-label': 'Choose church', style: 'width:auto', onchange: (e) => { location.hash = `#/church/${e.target.value}`; } }, orgs.map((o) => h('option', { value: o.id, selected: o.id === org.id }, o.name)));
   el.append(h('div', { class: 'row', style: 'margin-bottom:.4rem' }, h('h1', { style: 'margin:0' }, org.name), picker, h('span', { class: 'badge' }, `${org.people} people`)),
-    h('div', { class: 'subtabs noprint' }, [['scores', 'Scoreboard & goals'], ['roster', 'Roster'], ['classes', 'Classes'], ['settings', 'Church settings']].map(([k, label]) => h('a', { href: `#/church/${org.id}/${k}`, 'aria-current': tab === k ? 'page' : null }, label))));
+    h('div', { class: 'subtabs noprint' }, [['scores', 'Scoreboard & goals'], ['roster', 'Roster'], ['sessions', 'Sessions & classes'], ['settings', 'Church settings']].map(([k, label]) => h('a', { href: `#/church/${org.id}/${k}`, 'aria-current': tab === k ? 'page' : null }, label))));
   const area = h('div'); el.append(area);
   if (tab === 'roster') await roster(area, org);
-  else if (tab === 'classes') await classesTab(area, org);
+  else if (tab === 'sessions' || tab === 'classes') await sessionsTab(area, org);
   else if (tab === 'settings') await settings(area, org);
   else await scores(area, org);
 }
 
 async function scores(area, org) {
-  let sort = 'a2', dir = 'asc', season = '';
-  const wrap = h('div'), seasonSlot = h('div');
+  let sort = 'a2', dir = 'asc', session = '';
+  const wrap = h('div'), sessionSlot = h('div', { class: 'row', style: 'align-items:center' });
+  const csv = h('a', { class: 'btn secondary', href: `/api/board.csv?org=${org.id}`, download: 'church-scores.csv' }, 'Export CSV');
   async function load() {
-    const data = await A.get(`/board?org=${org.id}&sort=${sort}&dir=${dir}${season ? '&season=' + season : ''}`);
-    seasonSlot.replaceChildren(seasonPicker(data, (v) => { season = v; load(); }));
+    const data = await A.get(`/board?org=${org.id}&sort=${sort}&dir=${dir}${session ? '&session=' + session : ''}`);
+    session = String(data.session);
+    csv.href = `/api/board.csv?org=${org.id}&session=${session}`;
+    sessionSlot.replaceChildren(sessionPicker(data, (v) => { session = v; load(); }),
+      data.session !== 'all' ? h('a', { class: 'small', href: '#/board' }, 'See everyone in this session') : null);
     clear(wrap).append(boardTable(data, { sort, dir, orgId: org.id, orgGoalsEditable: true, nameLink: (r) => '#/person/' + r.id, onChange: load, onSort: (k) => { if (sort === k) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = k; dir = 'asc'; } load(); } }));
   }
   await load();
-  area.append(h('div', { class: 'row noprint', style: 'margin-bottom:.5rem' }, seasonSlot), h('p', { class: 'muted' }, 'Set a church-wide goal in the yellow row (e.g. everyone under 50 seconds on A2). Each person also sees it on their own page. Tap a name for their detail.'), wrap,
-    h('div', { style: 'margin-top:.6rem' }, legend()), h('div', { class: 'row noprint', style: 'margin-top:.8rem' }, h('a', { class: 'btn secondary', href: `/api/board.csv?org=${org.id}`, download: 'church-scores.csv' }, 'Export CSV'), h('button', { class: 'btn secondary', onclick: () => window.print() }, 'Print')));
+  area.append(h('div', { class: 'noprint', style: 'margin-bottom:.5rem' }, sessionSlot), h('p', { class: 'muted' }, 'Set a church-wide goal in the yellow row (e.g. everyone under 50 seconds on A2). Each person also sees it on their own page. Tap a name for their detail.'), wrap,
+    h('div', { style: 'margin-top:.6rem' }, legend()), h('div', { class: 'row noprint', style: 'margin-top:.8rem' }, csv, h('button', { class: 'btn secondary', onclick: () => window.print() }, 'Print')));
 }
 
 async function roster(area, org) {
@@ -75,8 +79,8 @@ async function roster(area, org) {
   const err = h('div', { class: 'error', role: 'alert' });
   area.append(h('div', { class: 'card' }, h('h3', null, 'Add a person'),
     h('div', { class: 'row' }, h('div', { class: 'grow' }, name), h('div', { class: 'grow' }, email), h('div', { class: 'grow' }, cwp),
-      h('button', { class: 'btn', onclick: async () => { err.textContent = ''; try { const r = await A.post(`/orgs/${org.id}/people`, { name: name.value, email: email.value, cwp_exp: cwp.value }); toast(`Added. Their personal code is ${r.claim_code}`); render(); } catch (e) { err.textContent = e.message; } } }, 'Add')), err,
-    h('p', { class: 'muted small' }, 'People you add can claim their profile by creating an account and entering the personal code shown next to their name below.')),
+      h('button', { class: 'btn', onclick: async () => { err.textContent = ''; try { const r = await A.post(`/orgs/${org.id}/people`, { name: name.value, email: email.value, cwp_exp: cwp.value }); toast(r.linked ? `${r.name} already had an account, so they’re now on your roster` : `Added. Their personal code is ${r.claim_code}`); render(); } catch (e) { err.textContent = e.message; } } }, 'Add')), err,
+    h('p', { class: 'muted small' }, 'If they already made an account, enter the email they signed up with and they are added straight away. Otherwise they can claim their profile later by creating an account and entering the personal code shown next to their name.')),
     h('h2', null, `Roster (${d.roster.length})`),
     h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Email', 'SC CWP exp', 'Account', ''].map((t) => h('th', null, t)))),
       h('tbody', null, d.roster.map((p) => h('tr', null,
@@ -88,7 +92,6 @@ async function roster(area, org) {
 async function settings(area, org) {
   const d = await A.get('/orgs/' + org.id);
   const codeEl = h('strong', { style: 'font-size:1.6rem;letter-spacing:.15em' }, d.org.join_code);
-  const instrEl = h('strong', { style: 'font-size:1.6rem;letter-spacing:.15em' }, d.org.instructor_code || '');
   const adminEmail = h('input', { type: 'email', placeholder: 'Email of an existing account', 'aria-label': 'Admin email' });
   const err = h('div', { class: 'error', role: 'alert' });
   const nameIn = h('input', { value: org.name, 'aria-label': 'Church name' });
@@ -96,8 +99,6 @@ async function settings(area, org) {
   area.append(
     h('div', { class: 'card' }, h('h3', null, 'Join code'), h('p', { class: 'muted' }, 'Share this with your members. When they create an account and enter it, they land on your roster.'), h('div', { class: 'row' }, codeEl,
       h('button', { class: 'btn secondary', onclick: async () => { if (await confirmDialog('Make a new code? The old one stops working.', 'New code')) { const r = await A.post(`/orgs/${org.id}/rotate-code`); codeEl.textContent = r.join_code; toast('New code created'); } } }, 'New code'))),
-    h('div', { class: 'card', style: 'margin-top:1rem' }, h('h3', null, 'Instructor code'), h('p', { class: 'muted' }, 'Give this only to your instructors (range officers). When they create an account as an instructor and enter it, they can check people in and score runs on Range Entry. Keep it private, and make a new one if it gets out.'), h('div', { class: 'row' }, instrEl,
-      h('button', { class: 'btn secondary', 'aria-label': 'New instructor code', onclick: async () => { if (await confirmDialog('Make a new instructor code? The old one stops working. Instructors who already signed up keep their access.', 'New code')) { const r = await A.post(`/orgs/${org.id}/rotate-instructor-code`); instrEl.textContent = r.instructor_code; toast('New instructor code created'); } } }, 'New code'))),
     h('div', { class: 'card', style: 'margin-top:1rem' }, h('h3', null, 'Church name'), h('div', { class: 'row' }, h('div', { class: 'grow' }, nameIn), h('button', { class: 'btn', onclick: async () => { try { await A.patch('/orgs/' + org.id, { name: nameIn.value }); toast('Saved'); render(); } catch (e) { toast(e.message, true); } } }, 'Save'))),
     logoCard(org, d),
     h('div', { class: 'card', style: 'margin-top:1rem' }, h('h3', null, 'Church admins'),
@@ -127,36 +128,27 @@ async function planCard(org, d) {
       : h('p', { class: 'muted small' }, 'Billing isn’t switched on yet. Everything is free for now.'));
 }
 
-// ---------------------------------------------------------------- Classes (schedule)
-async function classesTab(area, org) {
-  const { classes } = await A.get(`/orgs/${org.id}/classes`);
-  const title = h('input', { placeholder: 'e.g. Tuesday night practice', 'aria-label': 'Class name' });
-  const when = h('select', { 'aria-label': 'Repeats' }, h('option', { value: 'weekly' }, 'Every week'), h('option', { value: 'once' }, 'One date'));
-  const weekday = h('select', { 'aria-label': 'Day of the week' }, DAYS.map((d, i) => h('option', { value: i, selected: i === 2 }, d)));
-  const date = h('input', { type: 'date', 'aria-label': 'Date', hidden: true });
-  const start = h('input', { type: 'time', value: '18:00', 'aria-label': 'Starts' }), end = h('input', { type: 'time', value: '20:00', 'aria-label': 'Ends' });
-  when.addEventListener('change', () => { weekday.hidden = when.value !== 'weekly'; date.hidden = when.value === 'weekly'; });
-  const err = h('div', { class: 'error', role: 'alert' });
-  const add = async () => {
-    err.textContent = '';
-    try {
-      await A.post(`/orgs/${org.id}/classes`, { title: title.value, start_time: start.value, end_time: end.value, ...(when.value === 'weekly' ? { weekday: Number(weekday.value) } : { on_date: date.value }) });
-      toast('Class added'); render();
-    } catch (e) { err.textContent = e.message; }
-  };
+// ---------------------------------------------------------------- Sessions and their classes
+// The instructor adds the church to a session (or the leader enters the session code). Classes are set by the instructor.
+async function sessionsTab(area, org) {
+  const [d, { classes }] = await Promise.all([A.get('/orgs/' + org.id), A.get(`/orgs/${org.id}/classes`)]);
+  const code = h('input', { placeholder: 'Session code from your instructor', 'aria-label': 'Session code', autocapitalize: 'characters', style: 'flex:1' });
   area.append(
-    h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, 'Add a class'),
-      h('p', { class: 'muted' }, 'Your shooters see it on My Scores. On class day they can tap “I’m coming”, and from 15 minutes before the start they can check in. The range officer sees the list on Range Entry.'),
-      h('label', { class: 'field' }, h('span', null, 'Name'), title),
-      h('div', { class: 'row' }, h('label', { class: 'field' }, h('span', null, 'Repeats'), when), h('label', { class: 'field' }, h('span', null, 'Day'), weekday, date),
-        h('label', { class: 'field' }, h('span', null, 'Starts'), start), h('label', { class: 'field' }, h('span', null, 'Ends'), end)),
-      err, h('button', { class: 'btn', onclick: add }, 'Add class')),
-    h('div', { class: 'card', style: 'margin-top:1rem' }, h('h3', { style: 'margin-top:0' }, 'Scheduled classes'),
-      classes.length ? h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Class', 'When', 'Next', 'Coming', 'Checked in', ''].map((t) => h('th', null, t)))),
-        h('tbody', null, classes.map((c) => h('tr', null, h('td', null, h('strong', null, c.title)),
+    h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, 'Your sessions'),
+      h('p', { class: 'muted' }, 'Your instructor adds your church to their session. Everyone on your roster is then in it: they see the classes, and the board shows the other churches in that session (never churches outside it).'),
+      d.sessions.length ? h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Session', 'Instructor', 'Dates', 'Churches', ''].map((t) => h('th', null, t)))),
+        h('tbody', null, d.sessions.map((x) => h('tr', null, h('td', null, h('strong', null, x.name), x.archived ? h('span', { class: 'badge', style: 'margin-left:.4rem' }, 'ended') : ''), h('td', null, x.instructor),
+          h('td', { class: 'muted' }, x.starts_on ? `${fmtDate(x.starts_on)} to ${fmtDate(x.ends_on)}` : ''), h('td', null, String(x.churches)),
+          h('td', { class: 'right' }, h('button', { class: 'btn danger small', 'aria-label': `Leave ${x.name}`, onclick: async () => {
+            if (await confirmDialog(`Take ${org.name} out of “${x.name}”? Scores already shot stay in the session’s history.`, 'Leave')) { await A.del(`/sessions/${x.id}/orgs/${org.id}`); await refreshMe(); toast('Left the session'); render(); }
+          } }, 'Leave')))))) : h('p', null, h('strong', null, 'Not in a session yet. '), 'Ask your instructor to add ', org.name, ', or enter the code they gave you.'),
+      h('div', { class: 'row', style: 'margin-top:.7rem' }, code, h('button', { class: 'btn secondary', onclick: async () => {
+        try { await A.post('/sessions/enroll', { code: code.value, org_id: org.id }); await refreshMe(); toast('Your church joined the session'); render(); } catch (e) { toast(e.message, true); }
+      } }, 'Join with a code'))),
+    h('div', { class: 'card', style: 'margin-top:1rem' }, h('h3', { style: 'margin-top:0' }, 'Classes'),
+      h('p', { class: 'muted' }, 'Set by your instructor. Your shooters see them on My Scores, tap “I’m coming” on the day, and check in from 15 minutes before the start.'),
+      classes.length ? h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Class', 'Session', 'When', 'Next', 'Your people coming', 'Checked in'].map((t) => h('th', null, t)))),
+        h('tbody', null, classes.map((c) => h('tr', null, h('td', null, h('strong', null, c.title)), h('td', null, c.session_name),
           h('td', null, `${c.weekday != null ? 'Every ' + DAYS[c.weekday] : fmtDay(c.on_date)}, ${fmtClock(c.start_time)} to ${fmtClock(c.end_time)}`),
-          h('td', null, c.next_date ? fmtDay(c.next_date) : ''), h('td', null, String(c.coming)), h('td', null, String(c.checked_in)),
-          h('td', { class: 'right' }, h('button', { class: 'btn danger small', onclick: async () => {
-            if (await confirmDialog(`Remove “${c.title}”? Shooters stop seeing it. Past attendance is kept.`, 'Remove')) { await A.del(`/orgs/${org.id}/classes/${c.id}`); toast('Removed'); render(); }
-          } }, 'Remove')))))) : h('p', { class: 'muted' }, 'No classes yet.')));
+          h('td', null, c.next_date ? fmtDay(c.next_date) : ''), h('td', null, String(c.coming)), h('td', null, String(c.checked_in)))))) : h('p', { class: 'muted' }, 'No classes scheduled yet.')));
 }

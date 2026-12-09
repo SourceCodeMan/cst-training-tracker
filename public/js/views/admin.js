@@ -75,7 +75,7 @@ async function users(area) {
       h('tbody', null, users.map((u) => {
         const sel = h('select', { 'aria-label': `Church for ${u.name}`, style: 'min-height:44px;width:12rem' }, orgs.map((o) => h('option', { value: o.id }, o.name)));
         return h('tr', null, h('td', null, u.name), h('td', { class: 'muted' }, u.email), h('td', null, u.admin_of || ''),
-          h('td', null, toggle(u, 'is_scorer', 'is a range officer')), h('td', null, toggle(u, 'is_admin', 'is a program admin')),
+          h('td', null, toggle(u, 'is_instructor', 'is an instructor')), h('td', null, toggle(u, 'is_admin', 'is a program admin')),
           h('td', { class: 'right nowrap' }, orgs.length > 0 && [sel, ' ', h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/users/${u.id}/org-admin`, { org_id: sel.value }); reload(); }) }, 'Make church admin'), ' ', h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/users/${u.id}/org-admin`, { org_id: sel.value, remove: true }); reload(); }) }, 'Remove'), ' '],
             h('button', { class: 'btn secondary small', 'aria-label': `Reset link for ${u.name}`, onclick: guard(() => resetLink(u)) }, 'Reset link'), ' ',
             h('button', { class: 'btn danger small', 'aria-label': `Delete account ${u.name}`, onclick: guard(async () => { if (await confirmDialog(`Delete ${u.name}\u2019s login? Their training records stay.`)) { await A.del('/admin/users/' + u.id); toast('Account deleted'); reload(); } }) }, 'Delete')));
@@ -244,11 +244,11 @@ async function settings(area) {
   let vis = s.board_visibility;
   const opts = [['private', 'Private', 'Participants see only their own scores; church admins see their church; admins see everyone.'], ['members', 'Signed-in members', 'Any signed-in participant can see the full team board (permit dates stay hidden).'], ['public', 'Public', 'Anyone with the link can see the team board without signing in.']];
   const radios = opts.map(([v, label, desc]) => h('label', { style: 'display:flex;gap:.7rem;align-items:flex-start;margin-bottom:.8rem;min-height:48px' }, h('input', { type: 'radio', name: 'vis', value: v, checked: vis === v, onchange: () => { vis = v; } }), h('span', null, h('strong', null, label), h('div', { class: 'muted small' }, desc))));
-  area.append(h('div', { class: 'card' }, h('h3', null, 'Who can see the full team board?'), radios,
+  area.append(h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Who sees which scores follows the training sessions: everyone sees the people in their own sessions.'),
     h('h3', { style: 'margin-top:1rem' }, 'Program name'), prog,
     h('h3', { style: 'margin-top:1rem' }, 'Scoring'), h('p', { class: 'muted' }, 'Final score = raw time + (seconds per procedural × procedurals) + (seconds per point down × points down). Changing this only affects new entries.'),
     h('div', { class: 'row' }, h('label', null, h('span', { class: 'small' }, 'Seconds per procedural '), proc), h('label', null, h('span', { class: 'small' }, 'Seconds per point down '), pd)),
-    h('div', { style: 'margin-top:1rem' }, h('button', { class: 'btn', onclick: guard(async () => { await A.put('/admin/settings', { board_visibility: vis, program_name: prog.value, procedural_seconds: proc.value, points_down_seconds: pd.value }); toast('Settings saved'); }) }, 'Save settings'))));
+    h('div', { style: 'margin-top:1rem' }, h('button', { class: 'btn', onclick: guard(async () => { await A.put('/admin/settings', { program_name: prog.value, procedural_seconds: proc.value, points_down_seconds: pd.value }); toast('Settings saved'); }) }, 'Save settings'))));
 }
 
 // ---------------------------------------------------------------- Billing

@@ -23,9 +23,9 @@ export function login(el) {
 }
 
 const ROLES = [
-  ['shooter', 'Shooter', 'Track my own scores and goals.'],
-  ['leader', 'Church or team leader', 'Start a new church or team, invite members and run classes.'],
-  ['instructor', 'Instructor (range officer)', 'Check people in and score runs on Range Entry.'],
+  ['shooter', 'Shooter', 'Free. Track my scores in the classes I\u2019m in, with or without a church.'],
+  ['leader', 'Church or team leader', 'Set up my church or team, add our people and see their scores.'],
+  ['instructor', 'Instructor', 'Run training sessions: add churches and shooters, set classes and see everyone\u2019s results.'],
 ];
 export function signup(el) {
   let role = 'shooter';
@@ -34,11 +34,11 @@ export function signup(el) {
   const drawExtra = () => {
     extra.replaceChildren(
       role === 'shooter' ? h('label', { class: 'field' }, h('span', null, 'Church join code or personal code (optional)'), h('input', { name: 'code', autocapitalize: 'characters', autocomplete: 'off', placeholder: 'e.g. K7F2QX' }),
-        help('Your church leader can give you this. Leave blank to join a church later.'))
+        help('Your church leader can give you this. Leave it blank if you don\u2019t have one: a church or instructor can add you later by your email.'))
       : role === 'leader' ? h('label', { class: 'field' }, h('span', null, 'Name of your church or team'), h('input', { name: 'org_name', autocomplete: 'organization', required: true, placeholder: 'e.g. Grace Fellowship Safety Team' }),
         help('This creates your church or team with you as its leader. You\u2019ll get a join code to share with your members. You are also added to its roster so you can track your own scores.'))
-      : h('label', { class: 'field' }, h('span', null, 'Instructor code'), h('input', { name: 'instructor_code', autocapitalize: 'characters', autocomplete: 'off', required: true, placeholder: 'e.g. I4F2A9' }),
-        help('Ask your church or team leader. It is on their Church settings page and is different from the members\u2019 join code.')));
+      : h('label', { class: 'field' }, h('span', null, 'Your training business (optional)'), h('input', { name: 'business_name', autocomplete: 'organization', placeholder: 'e.g. Reyes Range Safety' }),
+        help('Shown to the churches and shooters in your sessions. Next you\u2019ll create a session and add churches to it.')));
   };
   const picker = h('fieldset', { class: 'role-pick' }, h('legend', null, 'I\u2019m signing up as'),
     ROLES.map(([k, label, desc]) => h('label', { class: 'role-opt' },
@@ -56,7 +56,7 @@ export function signup(el) {
     await refreshMe();
     const me = state.me;
     if (v.role === 'leader' && me.roles.orgAdminOf.length) { navigate('#/church/' + me.roles.orgAdminOf[0].id + '/settings'); toast('Your church is set up. Share the join code with your members.'); }
-    else if (v.role === 'instructor') { navigate('#/range'); toast('You\u2019re an instructor. Range Entry is ready.'); }
+    else if (v.role === 'instructor') { navigate('#/sessions'); toast('You\u2019re an instructor. Create your first session.'); }
     else navigate('#/');
     if (r.warning) toast(r.warning, true);
   },

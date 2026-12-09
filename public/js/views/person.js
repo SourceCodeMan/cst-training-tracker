@@ -1,7 +1,7 @@
 import { h, toast, fmtValue, fmtGoal, fmtTime, fmtDate, fmtWhen, confirmDialog } from '../util.js';
 import * as A from '../api.js';
 import { state, render, refreshMe, joinRow } from '../main.js';
-import { seasonPicker } from './board.js';
+import { sessionPicker, noSessionCard } from './board.js';
 import { fmtClock, fmtDay } from '../util.js';
 
 export async function myScores(el) {
@@ -15,7 +15,7 @@ export async function myScores(el) {
 }
 export const personPage = (el, [id]) => renderPerson(el, Number(id), {});
 
-let currentSeason = '';
+let currentSession = '';
 
 function statusBadge(status) {
   if (status === 'perfect') return h('span', { class: 'badge perfect' }, '★ Perfect');
@@ -24,7 +24,7 @@ function statusBadge(status) {
 }
 
 async function renderPerson(el, id, { self }) {
-  const d = await A.get('/people/' + id + (currentSeason ? '?season=' + currentSeason : ''));
+  const d = await A.get('/people/' + id + (currentSession ? '?session=' + currentSession : ''));
   const isAdmin = state.me.roles.admin;
   const p = d.person;
 
@@ -32,14 +32,22 @@ async function renderPerson(el, id, { self }) {
     h('div', { class: 'row' },
       h('div', { class: 'grow' }, h('h1', { style: 'margin:0' }, p.name), h('div', { class: 'muted' }, p.org ? p.org.name : 'Independent', p.cwp_exp ? ` · SC CWP expires ${fmtDate(p.cwp_exp)} ` : ''),
         p.cwp_status === 'expired' && h('span', { class: 'badge warn' }, '⚠ SC CWP expired'), p.cwp_status === 'expiring' && h('span', { class: 'badge warn' }, '⚠ SC CWP expires soon, time to renew')),
-      h('div', { class: 'noprint' }, seasonPicker(d, (v) => { currentSeason = v; render(); })),
+      h('div', { class: 'noprint' }, d.sessions.length > 1 ? sessionPicker({ ...d, canAll: true }, (v) => { currentSession = v; render(); }) : null),
       h('button', { class: 'btn secondary noprint', onclick: () => editProfile(p, () => render()) }, 'Edit profile')));
 
   const cards = h('div', { class: 'cards', style: 'margin-top:1rem' }, d.items.map((it) => itemCard(it, d, id)));
-  const cc = self && p.org ? await classesCard() : null;
-  if (self && !p.org) el.append(h('div', { class: 'notice' }, h('strong', null, 'Not on a church roster yet. '), 'Pick your church in Edit profile, or enter the join code your church leader gave you:', h('div', { style: 'margin-top:.5rem' }, joinRow())));
+  const cc = self ? await classesCard() : null;
+  if (self) {
+    // Where they stand: their church (if any) and the sessions they're in. No church is fine: an instructor can add them on their own.
+    const sess = state.me.sessions || [];
+    el.append(h('div', { class: 'card where', style: 'margin-bottom:1rem' },
+      h('div', null, h('strong', null, 'Church: '), p.org ? p.org.name : 'none (that’s fine: you can train on your own)'),
+      h('div', null, h('strong', null, 'Sessions: '), sess.length ? sess.map((x) => x.name + (x.instructor ? ` (${x.instructor})` : '')).join(', ') : 'not in one yet'),
+      !p.org ? h('details', { style: 'margin-top:.4rem' }, h('summary', { style: 'cursor:pointer;min-height:44px;display:flex;align-items:center' }, 'Have a church join code?'), joinRow()) : null));
+    if (!sess.length) el.append(noSessionCard());
+  }
   el.append(profile); if (cc) el.append(cc);
-  el.append(h('h2', null, `Training progress \u00B7 ${d.season === 'all' ? 'all seasons' : d.season}`), h('p', { class: 'muted small' }, 'Set your own goal for any course. Your church may also set a church-wide goal.'), cards);
+  el.append(h('h2', null, `Training progress \u00B7 ${d.session === 'all' ? 'all sessions' : (d.sessions.find((x) => x.id === d.session) || {}).name || ''}`), h('p', { class: 'muted small' }, 'Set your own goal for any course. Your church may also set a church-wide goal.'), cards);
   // Native append() prints false as text, so add optional parts separately.
   if (!self) el.append(h('p', { style: 'margin-top:1rem' }, h('a', { href: isAdmin ? '#/admin/people' : '#/church' }, '← Back')));
 }
@@ -97,11 +105,13 @@ function editProfile(p, done) {
   const canSetChurch = state.me.roles.admin || (state.me.person && state.me.person.id === p.id);
   const curOrg = p.org ? String(p.org.id) : '';
   const church = canSetChurch && h('select', { 'aria-label': 'Church' }, h('option', { value: '' }, 'Independent (no church)'), p.org && h('option', { value: curOrg, selected: true }, p.org.name));
-  if (church) A.get('/churches').then(({ orgs }) => { church.replaceChildren(h('option', { value: '' }, 'Independent (no church)'), ...orgs.map((o) => h('option', { value: String(o.id), selected: String(o.id) === curOrg }, o.name)),
+  // Only the program admin picks from every church. A shooter can leave theirs; joining one takes its join code.
+  if (church && state.me.roles.admin) A.get('/churches').then(({ orgs }) => { church.replaceChildren(h('option', { value: '' }, 'Independent (no church)'), ...orgs.map((o) => h('option', { value: String(o.id), selected: String(o.id) === curOrg }, o.name)),
     ...(curOrg && !orgs.some((o) => String(o.id) === curOrg) ? [h('option', { value: curOrg, selected: true }, 'Current church (archived)')] : [])); }).catch(() => {});
   import('../util.js').then(({ modal }) => modal('Edit profile', h('div', null,
     h('label', { class: 'field' }, h('span', null, 'Name'), name), h('label', { class: 'field' }, h('span', null, 'Email'), email),
     church && h('label', { class: 'field' }, h('span', null, 'Church'), church),
+    church && !state.me.roles.admin && h('p', { class: 'muted small' }, 'To join a church, enter its join code on My Scores, or ask its leader to add you by your email.'),
     h('label', { class: 'field' }, h('span', null, 'SC CWP expiration'), cwp), err), { actions: (close) => [
     h('button', { class: 'btn secondary', onclick: close }, 'Cancel'),
     h('button', { class: 'btn', onclick: async () => {

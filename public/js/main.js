@@ -1,7 +1,7 @@
 import { h, clear, toast, modal } from './util.js';
 import * as A from './api.js';
 
-export const state = { me: null, programName: 'Safety Team Training Program', publicBoard: false };
+export const state = { me: null, programName: 'Safety Team Training Program' };
 
 const views = {
   home: () => import('./views/marketing.js').then((m) => m.homePage),
@@ -11,6 +11,7 @@ const views = {
   me: () => import('./views/person.js').then((m) => m.myScores),
   person: () => import('./views/person.js').then((m) => m.personPage),
   board: () => import('./views/board.js').then((m) => m.teamBoard),
+  sessions: () => import('./views/sessions.js').then((m) => m.sessionsPage),
   church: () => import('./views/church.js').then((m) => m.churchPage),
   range: () => import('./views/range.js').then((m) => m.rangePage),
   admin: () => import('./views/admin.js').then((m) => m.adminPage),
@@ -29,7 +30,7 @@ export async function refreshMe() {
     if (!r) throw e;
     state.offline = true;
   }
-  state.me = r.user; state.programName = r.programName || state.programName; state.publicBoard = r.publicBoard;
+  state.me = r.user; state.programName = r.programName || state.programName;
   document.title = state.programName;
 }
 
@@ -38,20 +39,24 @@ export const navigate = (hash) => { if (location.hash === hash) render(); else l
 function defaultRoute() {
   const me = state.me;
   if (!me) return 'home';
+  if (runsSessions(me) && !me.roles.admin) return 'sessions';
   if (me.roles.participant) return 'me';
   if (me.roles.orgAdminOf.length) return 'church/' + me.roles.orgAdminOf[0].id;
   if (me.roles.admin || me.roles.scorer) return 'range';
   return 'me';
 }
 
+/** Instructors, their delegates and co-instructors, and the program admin run sessions. */
+export const runsSessions = (me) => !!me && (me.roles.admin || me.roles.instructor || (me.sessions || []).some((x) => x.role === 'instructor'));
+
 function navItems() {
   const me = state.me, items = [];
   if (!me) {
     items.push(['home', 'Home'], ['pricing', 'Pricing'], ['login', 'Sign in'], ['signup', 'Create account']);
-    if (state.publicBoard) items.splice(2, 0, ['board', 'Team Board']);
     return items;
   }
   if (me.roles.participant) items.push(['me', 'My Scores']);
+  if (runsSessions(me)) items.push(['sessions', 'Sessions']);
   if (me.boardVisible) items.push(['board', 'Team Board']);
   if (me.roles.orgAdminOf.length) items.push(['church/' + me.roles.orgAdminOf[0].id, me.roles.orgAdminOf.length > 1 ? 'My Churches' : 'My Church']);
   if (me.roles.admin || me.roles.scorer) items.push(['range', 'Range Entry']);
@@ -66,7 +71,7 @@ function accountDialog() {
   const delPw = h('input', { type: 'password', placeholder: 'Your password', 'aria-label': 'Password to confirm deletion', style: 'flex:1' });
   const body = h('div', null,
     h('p', { class: 'muted' }, `${me.name} — ${me.email}`),
-    h('p', null, [me.roles.participant && h('span', { class: 'badge' }, 'Participant'), ' ', me.roles.orgAdminOf.length > 0 && h('span', { class: 'badge' }, 'Church admin'), ' ', me.roles.scorer && h('span', { class: 'badge' }, 'Instructor (range officer)'), ' ', me.roles.admin && h('span', { class: 'badge' }, 'Admin')]),
+    h('p', null, [me.roles.participant && h('span', { class: 'badge' }, 'Participant'), ' ', me.roles.orgAdminOf.length > 0 && h('span', { class: 'badge' }, 'Church admin'), ' ', runsSessions(me) && h('span', { class: 'badge' }, 'Instructor'), ' ', me.roles.scorer && !runsSessions(me) && h('span', { class: 'badge' }, 'Range officer'), ' ', me.roles.admin && h('span', { class: 'badge' }, 'Admin')]),
     !me.roles.participant && h('button', { class: 'btn secondary', onclick: async () => { await A.post('/auth/participant'); await refreshMe(); toast('You now have a My Scores page'); document.querySelector('.modal-bg')?.remove(); navigate('#/me'); } }, 'Add me as a participant'),
     me.roles.participant && !me.person.org && h('div', { style: 'margin-top:1rem' }, h('h3', null, 'Join your church'), joinRow(() => document.querySelector('.modal-bg')?.remove())),
     rolesCard(me),
@@ -84,17 +89,17 @@ function accountDialog() {
 function rolesCard(me) {
   const closeAnd = async (msg, hash) => { await refreshMe(); document.querySelector('.modal-bg')?.remove(); toast(msg); navigate(hash); };
   const orgName = h('input', { placeholder: 'Church or team name', 'aria-label': 'New church or team name', style: 'flex:1' });
-  const icode = h('input', { placeholder: 'Instructor code', 'aria-label': 'Instructor code', autocapitalize: 'characters', style: 'flex:1' });
-  return h('details', { class: 'roles-help', style: 'margin-top:1rem' }, h('summary', { style: 'min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600' }, 'Roles: leader, instructor, shooter'),
+  const biz = h('input', { placeholder: 'Your training business (optional)', 'aria-label': 'Training business name', style: 'flex:1' });
+  return h('details', { class: 'roles-help', style: 'margin-top:1rem' }, h('summary', { style: 'min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600' }, 'Roles: instructor, church leader, shooter'),
     h('ul', { class: 'small', style: 'margin:.3rem 0 .8rem;padding-left:1.1rem' },
-      h('li', null, h('strong', null, 'Church or team leader: '), 'start your own church or team below, or ask an existing leader to add you under their Church settings.'),
-      h('li', null, h('strong', null, 'Instructor (range officer): '), 'enter the instructor code your leader gives you.'),
-      h('li', null, h('strong', null, 'Shooter: '), 'join a church with its join code to appear on its roster.')),
+      h('li', null, h('strong', null, 'Instructor: '), 'runs training sessions. Adds churches and individuals to them, sets the classes, sees everyone in their sessions, and can add a delegate and range officers.'),
+      h('li', null, h('strong', null, 'Church or team leader: '), 'sets up the church, adds its people, and sees their scores. Sees other churches only in a session they share.'),
+      h('li', null, h('strong', null, 'Shooter: '), 'free. Joins sessions through their church, or on their own when an instructor adds them.')),
     h('div', { class: 'row' }, orgName, h('button', { class: 'btn secondary', onclick: async () => {
       try { const r = await A.post('/auth/start-org', { name: orgName.value }); await closeAnd('Your church is set up. Share the join code with your members.', '#/church/' + r.org_id + '/settings'); } catch (e) { toast(e.message, true); }
     } }, 'Start a church or team')),
-    !me.roles.scorer && !me.roles.admin && h('div', { class: 'row', style: 'margin-top:.5rem' }, icode, h('button', { class: 'btn secondary', onclick: async () => {
-      try { await A.post('/auth/instructor', { code: icode.value }); await closeAnd('You\u2019re an instructor. Range Entry is ready.', '#/range'); } catch (e) { toast(e.message, true); }
+    !me.roles.instructor && h('div', { class: 'row', style: 'margin-top:.5rem' }, biz, h('button', { class: 'btn secondary', onclick: async () => {
+      try { await A.post('/auth/instructor', { business_name: biz.value }); await closeAnd('You\u2019re an instructor. Create your first session.', '#/sessions'); } catch (e) { toast(e.message, true); }
     } }, 'Become an instructor')));
 }
 
@@ -146,7 +151,7 @@ export async function render() {
   const parts = (location.hash.replace(/^#\/?/, '') || defaultRoute()).split('/');
   if (!location.hash) { history.replaceState(null, '', '#/' + parts.join('/')); }
   const name = parts[0], params = parts.slice(1);
-  const needsAuth = !['home', 'pricing', 'login', 'signup', 'reset'].includes(name) && !(['board', 'kiosk'].includes(name) && state.publicBoard);
+  const needsAuth = !['home', 'pricing', 'login', 'signup', 'reset'].includes(name);
   if (needsAuth && !state.me) { location.hash = '#/login'; return; }
   if (!views[name]) { location.hash = '#/' + defaultRoute(); return; }
   const main = shell(parts.join('/'));
