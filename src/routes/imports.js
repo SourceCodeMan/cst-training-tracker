@@ -39,7 +39,8 @@ module.exports = (ctx) => {
       return { ...row, action: m.person ? 'update' : 'create', person_id: m.person?.id, newOrg: !orgKnown, ambiguous: m.reason && m.reason.startsWith('Several') ? m.reason : undefined };
     });
     const counts = { create: plan.filter((p) => p.action === 'create' && !p.ambiguous).length, update: plan.filter((p) => p.action === 'update').length, skip: plan.filter((p) => p.action === 'skip' || p.ambiguous).length, newChurches: [...new Set(plan.filter((p) => p.newOrg).map((p) => p.church))] };
-    if (!req.body.commit) return res.json({ preview: true, counts, rows: plan.slice(0, 300) });
+    const badDates = plan.filter((p) => p.bad_cwp && p.action !== 'skip').map((p) => ({ line: p.line, name: p.name, value: p.bad_cwp }));
+    if (!req.body.commit) return res.json({ preview: true, counts, badDates, rows: plan.slice(0, 300) });
 
     const blocked = [];
     tx(db, () => {

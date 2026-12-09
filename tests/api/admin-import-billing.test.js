@@ -29,6 +29,17 @@ test('roster CSV: preview changes nothing, commit creates churches/people, re-im
   assert.equal((await admin.get('/api/admin/people')).json.people.length, 3);
 });
 
+test('roster CSV: the downloadable template previews cleanly; unreadable dates are flagged', async () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const template = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'roster-template.csv'), 'utf8');
+  const pre = (await admin.post('/api/admin/import/roster', { csv: template })).json;
+  assert.equal(pre.counts.skip, 0);
+  assert.deepEqual(pre.badDates, []);
+  assert.equal(pre.rows.find((r) => r.name === 'Jane Doe').cwp_exp, '2029-07-15');
+  const bad = (await admin.post('/api/admin/import/roster', { csv: 'name,church,cwp_exp\nDee Four,Grace Hall,15/07/2029\n' })).json;
+  assert.deepEqual(bad.badDates, [{ line: 2, name: 'Dee Four', value: '15/07/2029' }]);
+});
+
 test('roster CSV rejects an empty file', async () => {
   assert.equal((await admin.post('/api/admin/import/roster', { csv: '' })).status, 400);
 });

@@ -63,9 +63,20 @@ module.exports = (ctx) => {
     if (req.body.email !== undefined) { email = str(req.body.email, 200).toLowerCase() || null; if (email && !EMAIL_RE.test(email)) throw bad('Invalid email'); }
     let cwp = p.cwp_exp;
     if (req.body.cwp_exp !== undefined) { const raw = str(req.body.cwp_exp, 20); cwp = raw ? normDate(raw) : null; if (raw && !cwp) throw bad('Date must look like 2029-07-15 or 7/15/2029'); }
-    db.prepare('UPDATE people SET name=?,email=?,cwp_exp=? WHERE id=?').run(name, email, cwp, p.id);
+    // Church: a shooter can set their own (or go Independent); program admins can set anyone's.
+    let orgId = p.org_id;
+    if (req.body.org_id !== undefined) {
+      if (!(req.user.is_admin || p.user_id === req.user.id)) throw forbidden('Only the shooter or a program admin can change their church');
+      orgId = req.body.org_id === null || req.body.org_id === '' ? null : getOrg(toId(req.body.org_id)).id;
+      if (orgId && orgId !== p.org_id) { const gate = billing.canAddPeople(db, orgId); if (!gate.ok) throw bad(gate.reason); }
+    }
+    db.prepare('UPDATE people SET name=?,email=?,cwp_exp=?,org_id=? WHERE id=?').run(name, email, cwp, orgId, p.id);
+    if (orgId !== p.org_id) audit(db, req.user, 'person.set_church', `${p.id}:${orgId ?? 'independent'}`);
     res.json({ ok: true });
   });
+
+  // Church names for the "My church" picker in Edit profile.
+  r.get('/churches', requireUser, (_req, res) => res.json({ orgs: db.prepare('SELECT id,name FROM orgs ORDER BY name').all() }));
 
   function validateGoal(item, body) {
     if (body.value == null || body.value === '') return null;
@@ -95,7 +106,7 @@ module.exports = (ctx) => {
   // ---- Churches the caller can manage -----------------------------------
   const orgView = (o, withSecrets) => {
     const acct = billing.getAccount(db, 'org', o.id);
-    return { id: o.id, name: o.name, people: billing.seatUsage(db, o.id), join_code: withSecrets ? o.join_code : undefined,
+    return { id: o.id, name: o.name, people: billing.seatUsage(db, o.id), join_code: withSecrets ? o.join_code : undefined, logo_url: logoUrl(o.id),
       billing: { plan: acct.plan, status: acct.status, seat_limit: acct.seat_limit ?? billing.PLANS[acct.plan]?.seatLimit ?? null } };
   };
 
@@ -118,6 +129,39 @@ module.exports = (ctx) => {
     db.prepare('UPDATE orgs SET name=? WHERE id=?').run(name, id);
     res.json({ ok: true });
   });
+
+  // ---- Church logo ---------------------------------------------------------
+  // The browser shrinks the picture before upload, so 100 KB is plenty. SVG is refused (it can carry script).
+  const LOGO_MAX = 100 * 1024;
+  const sniffImage = (b) => (b.length > 3 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? 'image/png'
+    : b.length > 2 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg'
+      : b.length > 11 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : null);
+  r.put('/orgs/:id/logo', requireUser, (req, res) => {
+    const id = toId(req.params.id); getOrg(id); mustOrgAdmin(req, id);
+    const buf = Buffer.from(String(req.body.data || ''), 'base64');
+    if (!buf.length) throw bad('No image received');
+    if (buf.length > LOGO_MAX) throw bad('That image is too large. Use one under 100 KB.');
+    const type = sniffImage(buf); if (!type) throw bad('Use a PNG, JPEG or WebP image');
+    db.prepare("UPDATE orgs SET logo=?,logo_type=?,logo_updated=strftime('%Y%m%d%H%M%f','now') WHERE id=?").run(buf, type, id);
+    audit(db, req.user, 'org.logo', id);
+    res.json({ ok: true, logo_url: logoUrl(id) });
+  });
+  r.delete('/orgs/:id/logo', requireUser, (req, res) => {
+    const id = toId(req.params.id); getOrg(id); mustOrgAdmin(req, id);
+    db.prepare('UPDATE orgs SET logo=NULL,logo_type=NULL,logo_updated=NULL WHERE id=?').run(id);
+    audit(db, req.user, 'org.logo_remove', id);
+    res.json({ ok: true });
+  });
+  r.get('/orgs/:id/logo', requireUser, (req, res) => {
+    const o = db.prepare('SELECT logo,logo_type FROM orgs WHERE id=?').get(toId(req.params.id));
+    if (!o || !o.logo) throw notFound('No logo');
+    res.set({ 'Content-Type': o.logo_type, 'Cache-Control': 'private, max-age=604800' }); // the URL carries ?v=, so a new logo is a new URL
+    res.end(Buffer.from(o.logo));
+  });
+  function logoUrl(orgId) {
+    const o = db.prepare('SELECT logo_updated FROM orgs WHERE id=?').get(orgId);
+    return o && o.logo_updated ? `/api/orgs/${orgId}/logo?v=${o.logo_updated}` : null;
+  }
 
   r.post('/orgs/:id/rotate-code', requireUser, (req, res) => {
     const id = toId(req.params.id); getOrg(id); mustOrgAdmin(req, id);

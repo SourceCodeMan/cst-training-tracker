@@ -122,6 +122,7 @@ module.exports = (ctx) => {
     tx(db, () => {
       db.prepare('UPDATE results SET person_id=? WHERE person_id=?').run(into.id, from.id);
       db.prepare('INSERT OR IGNORE INTO person_goals (person_id,item_key,value,value2,updated_by) SELECT ?,item_key,value,value2,updated_by FROM person_goals WHERE person_id=?').run(into.id, from.id);
+      db.prepare('INSERT OR IGNORE INTO class_attendance (class_id,on_date,person_id,signed_up_at,checked_in_at,checked_in_by) SELECT class_id,on_date,?,signed_up_at,checked_in_at,checked_in_by FROM class_attendance WHERE person_id=?').run(into.id, from.id);
       if (from.user_id) db.prepare('UPDATE people SET user_id=NULL WHERE id=?').run(from.id);
       if (from.user_id) db.prepare('UPDATE people SET user_id=? WHERE id=?').run(from.user_id, into.id);
       db.prepare('UPDATE people SET email=COALESCE(email,?),cwp_exp=COALESCE(cwp_exp,?),org_id=COALESCE(org_id,?) WHERE id=?').run(from.email, from.cwp_exp, from.org_id, into.id);

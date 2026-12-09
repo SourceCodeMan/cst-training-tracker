@@ -36,6 +36,8 @@ test('roster CSV accepts common header spellings and dates', () => {
   assert.equal(r[0].church, 'Grace');
   assert.equal(r[0].cwp_exp, '2029-07-15');
   assert.equal(r[1].cwp_exp, '', 'impossible dates are dropped, not guessed');
+  assert.equal(r[1].bad_cwp, '13/45/2029', 'but the unreadable value is kept so the preview can flag it');
+  assert.equal(r[0].bad_cwp, undefined);
 });
 
 test('normDate', () => {

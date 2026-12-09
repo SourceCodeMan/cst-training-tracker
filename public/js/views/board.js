@@ -96,6 +96,19 @@ export async function kioskBoard(el) {
   el.append(wrap, h('p', { class: 'noprint small' }, h('a', { href: '#/board' }, 'Exit TV mode')));
 }
 
+/** Footer totals for a church-filtered view, the same way the server's summarize() counts them (the team board has no goals). */
+function summarizeRows(rows, items) {
+  const out = {};
+  for (const it of items) {
+    const withResult = rows.filter((r) => r.cells[it.key].best);
+    const vals = withResult.map((r) => r.cells[it.key].best.value);
+    const numeric = (it.kind === 'time' || it.kind === 'pair') && vals.length;
+    out[it.key] = { total: rows.length, withResult: withResult.length, passing: withResult.filter((r) => ['pass', 'perfect'].includes(r.cells[it.key].status)).length,
+      goal: null, meetingGoal: null, avg: numeric ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : null };
+  }
+  return out;
+}
+
 export async function teamBoard(el) {
   let sort = 'a2', dir = 'asc', search = '', churchFilter = '', season = '';
   const area = h('div'), title = h('h1', { style: 'margin:0' }, 'Team Board'), sub = h('div', { class: 'muted small' }), seasonSlot = h('div');
@@ -103,14 +116,20 @@ export async function teamBoard(el) {
   const draw = () => {
     clear(area);
     let view = data;
-    if (churchFilter) view = { ...data, rows: data.rows.filter((r) => (r.org_name || '') === churchFilter) };
+    if (churchFilter) { const rows = data.rows.filter((r) => (r.org_name || '') === churchFilter); view = { ...data, rows, summary: summarizeRows(rows, data.items) }; }
+    sub.textContent = `Sorted by ${(data.items.find((i) => i.key === sort) || { name: sort }).name} · ${view.rows.length} people`;
     area.append(boardTable(view, { sort, dir, search, onSort: async (k) => { if (sort === k) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = k; dir = 'asc'; } await load(); } }));
   };
-  async function load() { data = await A.get(`/board?sort=${encodeURIComponent(sort)}&dir=${dir}${season ? '&season=' + season : ''}`); seasonSlot.replaceChildren(seasonPicker(data, async (v) => { season = v; await load(); })); title.textContent = `${data.season === 'all' ? 'All seasons' : data.season} \u00B7 ${data.programName}`; sub.textContent = `Sorted by ${(data.items.find((i) => i.key === sort) || { name: sort }).name} · ${data.rows.length} people`; draw(); }
+  async function load() { data = await A.get(`/board?sort=${encodeURIComponent(sort)}&dir=${dir}${season ? '&season=' + season : ''}`); seasonSlot.replaceChildren(seasonPicker(data, async (v) => { season = v; await load(); })); title.textContent = `${data.season === 'all' ? 'All seasons' : data.season} · ${data.programName}`; draw(); }
   await load();
   const churches = [...new Set(data.rows.map((r) => r.org_name || '').filter(Boolean))].sort();
+  // A shooter who belongs to a church starts on that church; "All churches" and the others stay one pick away.
+  // Program admins keep the whole-program view.
+  const { state } = await import('../main.js');
+  const myChurch = state.me && !state.me.roles.admin && state.me.person && state.me.person.org ? state.me.person.org.name : '';
+  if (myChurch && churches.includes(myChurch)) { churchFilter = myChurch; draw(); }
   const s = h('input', { type: 'search', placeholder: 'Search name or church', 'aria-label': 'Search', oninput: debounce((e) => { search = e.target.value; draw(); }, 150) });
-  const f = h('select', { 'aria-label': 'Filter by church', onchange: (e) => { churchFilter = e.target.value; draw(); } }, h('option', { value: '' }, 'All churches'), churches.map((c) => h('option', { value: c }, c)));
+  const f = h('select', { 'aria-label': 'Filter by church', onchange: (e) => { churchFilter = e.target.value; draw(); } }, h('option', { value: '' }, 'All churches'), churches.map((c) => h('option', { value: c, selected: c === churchFilter }, c)));
   el.append(h('div', { class: 'row noprint', style: 'margin-bottom:.7rem' }, h('div', { class: 'grow' }, title, sub), h('div', { style: 'width:14rem' }, s), h('div', { style: 'width:12rem' }, f), seasonSlot,
     h('button', { class: 'btn secondary', onclick: () => { location.href = '/api/board.csv' + (season ? '?season=' + season : ''); } }, 'Export CSV'), h('button', { class: 'btn secondary', onclick: () => window.print() }, 'Print'), h('a', { class: 'btn secondary', href: '#/kiosk' }, 'TV mode')), area, h('div', { style: 'margin-top:.6rem' }, legend()));
 }

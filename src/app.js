@@ -4,11 +4,11 @@ const express = require('express');
 const { sessionMiddleware, rateLimiter } = require('./auth');
 const { ApiError } = require('./http');
 
-function createApp({ db, secureCookies = false } = {}) {
+function createApp({ db, secureCookies = false, now = null } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  const ctx = { db, secureCookies, loginLimiter: rateLimiter({ max: 10, windowMs: 15 * 60 * 1000 }), signupLimiter: rateLimiter({ max: 20, windowMs: 60 * 60 * 1000 }) };
+  const ctx = { db, secureCookies, now, loginLimiter: rateLimiter({ max: 10, windowMs: 15 * 60 * 1000 }), signupLimiter: rateLimiter({ max: 20, windowMs: 60 * 60 * 1000 }) };
   app.locals.ctx = ctx;
 
   app.use((req, res, next) => {
@@ -43,6 +43,7 @@ function createApp({ db, secureCookies = false } = {}) {
   app.use('/api', require('./routes/data')(ctx));
   app.use('/api/admin', require('./routes/admin')(ctx));
   app.use('/api/admin/import', require('./routes/imports')(ctx));
+  app.use('/api', require('./routes/classes')(ctx));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
   app.get('/healthz', (_req, res) => { db.prepare('SELECT 1').get(); res.json({ ok: true }); });

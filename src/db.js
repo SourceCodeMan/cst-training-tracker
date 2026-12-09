@@ -138,6 +138,39 @@ const MIGRATIONS = [
   );
   CREATE INDEX results_recorded ON results(recorded_at);
   `,
+  // v3: optional church logo (small PNG/JPEG/WebP, re-encoded in the browser before upload).
+  `
+  ALTER TABLE orgs ADD COLUMN logo BLOB;
+  ALTER TABLE orgs ADD COLUMN logo_type TEXT;
+  ALTER TABLE orgs ADD COLUMN logo_updated TEXT;
+  `,
+  // v4: class schedule and check-in. A class repeats weekly (weekday 0=Sun..6) or happens once (on_date).
+  // Times are local wall-clock "HH:MM". Attendance is per class per date.
+  `
+  CREATE TABLE classes (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    weekday INTEGER CHECK (weekday BETWEEN 0 AND 6),
+    on_date TEXT,
+    start_time TEXT NOT NULL,
+    end_time TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK ((weekday IS NULL) <> (on_date IS NULL))
+  );
+  CREATE INDEX classes_org ON classes(org_id);
+  CREATE TABLE class_attendance (
+    class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    on_date TEXT NOT NULL,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    signed_up_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f','now')),
+    checked_in_at TEXT,
+    checked_in_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    PRIMARY KEY (class_id, on_date, person_id)
+  );
+  `,
 ];
 
 const DEFAULT_ITEMS = [
@@ -157,7 +190,7 @@ const DEFAULT_SETTINGS = {
   board_visibility: 'private', // private | members | public
   procedural_seconds: '3',
   points_down_seconds: '1',
-  program_name: 'Church Safety Team Training Program',
+  program_name: 'Safety Team Training Program',
   cwp_warning_days: '60',
 };
 
@@ -193,6 +226,9 @@ function seedDefaults(db) {
   }
   const setIns = db.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) setIns.run(k, v);
+  // The app is for businesses too: databases still on the old default name move to the new one.
+  // A name an admin typed in Settings is left alone.
+  db.prepare("UPDATE settings SET value=? WHERE key='program_name' AND value='Church Safety Team Training Program'").run(DEFAULT_SETTINGS.program_name);
 }
 
 // Run fn inside a transaction.

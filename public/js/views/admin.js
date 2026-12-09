@@ -112,8 +112,10 @@ async function importer(area) {
   const run = (commit) => guard(async () => {
     const r = await A.post('/admin/import/roster', { csv: rosterTxt.value, commit });
     const c = r.counts;
-    clear(rosterOut).append(h('div', { class: 'notice' }, `${commit ? 'Imported' : 'Preview'}: ${c.create} new, ${c.update} updated, ${c.skip} skipped.`, c.newChurches.length ? ` New churches: ${c.newChurches.join(', ')}.` : '', r.blocked && r.blocked.length ? ` ${r.blocked.length} blocked by plan limits.` : ''),
-      !commit && h('button', { class: 'btn', onclick: run(true) }, `Import ${c.create + c.update} people`));
+    clear(rosterOut).append(h('div', null, h('div', { class: 'notice' }, `${commit ? 'Imported' : 'Preview'}: ${c.create} new, ${c.update} updated, ${c.skip} skipped.`, c.newChurches.length ? ` New churches: ${c.newChurches.join(', ')}.` : '', r.blocked && r.blocked.length ? ` ${r.blocked.length} blocked by plan limits.` : ''),
+      r.badDates && r.badDates.length > 0 && h('div', { class: 'notice', role: 'alert' }, h('strong', null, `${r.badDates.length} CWP date${r.badDates.length > 1 ? 's' : ''} couldn't be read and will be left blank. `), 'Use 7/15/2029 or 2029-07-15, then preview again.',
+        h('ul', { style: 'margin:.4rem 0 0' }, r.badDates.slice(0, 20).map((b) => h('li', null, `Line ${b.line}, ${b.name}: "${b.value}"`)))),
+      !commit && h('button', { class: 'btn', onclick: run(true) }, `Import ${c.create + c.update} people`)));
   });
 
   const resTxt = h('textarea', { placeholder: 'name,course,raw_time,procedurals,points_down\nJane Doe,A2,41.3,0,1', 'aria-label': 'Results CSV' }), resOut = h('div');
@@ -133,16 +135,24 @@ async function importer(area) {
           h('td', null, h('select', { 'aria-label': `Course for stage ${s.name}`, style: 'min-height:44px', onchange: guard(async (e) => { mapping[s.uuid] = e.target.value || null; await previewResults(false); }) }, h('option', { value: '' }, 'Ignore'), r.items.map((i) => h('option', { value: i.key, selected: i.key === s.item_key }, i.name))))))))));
     }
     const c = r.counts;
-    resOut.append(h('div', { class: 'notice' }, `${commit ? 'Imported' : 'Preview'}: ${c.new} new, ${c.duplicate} already imported, ${c.unmatched} not matched to anyone on the roster.`),
+    resOut.append(h('div', null, h('div', { class: 'notice' }, `${commit ? 'Imported' : 'Preview'}: ${c.new} new, ${c.duplicate} already imported, ${c.unmatched} not matched to anyone on the roster.`),
       r.skipped.length > 0 && h('p', { class: 'muted small' }, 'Skipped rows: ' + r.skipped.map((s) => `${s.name} (${s.reason})`).join('; ')),
       r.rows.length > 0 && h('div', { class: 'card', style: 'padding:0;overflow:auto;max-height:340px' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Course', 'Raw', 'Proc', 'Final', 'Status'].map((t) => h('th', null, t)))),
         h('tbody', null, r.rows.map((x) => h('tr', null, h('td', null, x.name), h('td', null, (r.items.find((i) => i.key === x.item_key) || {}).name), h('td', { class: 'r' }, fmtTime(x.raw)), h('td', { class: 'r' }, x.procedurals), h('td', { class: 'r' }, h('strong', null, fmtTime(x.final))),
           h('td', null, x.status === 'new' ? h('span', { class: 'badge ok' }, 'new') : x.status === 'duplicate' ? h('span', { class: 'badge' }, 'already imported') : h('span', { class: 'badge warn' }, x.reason))))))),
-      !commit && c.new > 0 && h('button', { class: 'btn', style: 'margin-top:.7rem', onclick: guard(() => previewResults(true).then(() => toast('Imported'))) }, `Import ${c.new} results`));
+      !commit && c.new > 0 && h('button', { class: 'btn', style: 'margin-top:.7rem', onclick: guard(() => previewResults(true).then(() => toast('Imported'))) }, `Import ${c.new} results`)));
   }
 
   area.append(
-    h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, '1. Roster (CSV)'), h('p', { class: 'muted' }, 'Columns: name, church, email, cwp_exp (any order; extra columns ignored). Existing people are matched by email or name and updated; new churches are created automatically. Always shows a preview first.'), file(rosterTxt), rosterTxt,
+    h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, '1. Roster (CSV)'), h('p', { class: 'muted' }, 'Columns: name, church, email, cwp_exp (any order; extra columns ignored). Existing people are matched by email or name and updated; new churches are created automatically. Always shows a preview first.'),
+      h('div', { class: 'notice', style: 'margin-bottom:.8rem' },
+        h('a', { class: 'btn secondary small', href: '/roster-template.csv', download: 'roster-template.csv' }, 'Download template CSV'),
+        h('ul', { class: 'small', style: 'margin:.6rem 0 0' },
+          h('li', null, h('strong', null, 'name'), ' is required. ', h('strong', null, 'church'), ', ', h('strong', null, 'email'), ' and ', h('strong', null, 'cwp_exp'), ' can be left blank (no church means Independent).'),
+          h('li', null, h('strong', null, 'cwp_exp'), ' is the SC CWP expiration date as month/day/year, like 7/15/2029 (2029-07-15 also works).'),
+          h('li', null, 'Spell each church exactly as it already appears in the app, or a new church is created.'),
+          h('li', null, 'Replace the two sample rows with your people, keep the header line, and save as CSV.'))),
+      file(rosterTxt), rosterTxt,
       h('div', { class: 'row', style: 'margin-top:.6rem' }, h('button', { class: 'btn secondary', onclick: run(false) }, 'Preview')), rosterOut),
     h('div', { class: 'card', style: 'margin-top:1rem' }, h('h2', { style: 'margin-top:0' }, '2. Results from PractiScore or CSV'),
       h('p', { class: 'muted' }, 'In PractiScore, export the match as a .psc file and upload it here. Stage times are summed and procedurals counted; the final score uses your Settings. People are matched to the roster by email, then name. Importing the same file twice never duplicates.'),

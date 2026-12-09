@@ -13,8 +13,12 @@ function meView(db, user) {
     const org = person.org_id ? db.prepare('SELECT id,name FROM orgs WHERE id=?').get(person.org_id) : null;
     person = { id: person.id, name: person.name, org, cwp_exp: person.cwp_exp };
   }
+  // The church whose logo shows in the header: the one they shoot for, else the first one they lead.
+  const brandId = (person && person.org && person.org.id) || (user.orgAdminOf[0] && user.orgAdminOf[0].id);
+  const brandRow = brandId ? db.prepare('SELECT id,name,logo_updated FROM orgs WHERE id=?').get(brandId) : null;
+  const brand = brandRow && brandRow.logo_updated ? { org_id: brandRow.id, name: brandRow.name, logo_url: `/api/orgs/${brandRow.id}/logo?v=${brandRow.logo_updated}` } : null;
   return {
-    id: user.id, name: user.name, email: user.email,
+    id: user.id, name: user.name, email: user.email, brand,
     roles: { admin: user.is_admin, scorer: !!user.is_scorer, orgAdminOf: user.orgAdminOf, participant: !!person },
     person,
     boardVisible: user.is_admin || s.board_visibility !== 'private',

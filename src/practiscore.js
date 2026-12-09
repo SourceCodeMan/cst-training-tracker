@@ -133,7 +133,10 @@ function parseRosterCsv(text) {
   return csvObjects(text).map((o, i) => {
     let name = pick(o, ['name', 'full_name', 'member', 'cst_member_name']);
     if (!name) name = `${pick(o, ['first_name', 'first'])} ${pick(o, ['last_name', 'last'])}`.trim();
-    return { line: i + 2, name, church: pick(o, ['church', 'team', 'team_name', 'org', 'organization', 'business']), email: pick(o, ['email', 'e_mail']).toLowerCase(), cwp_exp: normDate(pick(o, ['cwp_exp', 'cwp', 'sc_cwp_exp', 'cwp_expiration', 'permit_exp'])) };
+    const rawCwp = pick(o, ['cwp_exp', 'cwp', 'sc_cwp_exp', 'cwp_expiration', 'permit_exp']);
+    const cwp_exp = normDate(rawCwp);
+    // bad_cwp: a date that was filled in but couldn't be read, so the preview can say so instead of dropping it silently.
+    return { line: i + 2, name, church: pick(o, ['church', 'team', 'team_name', 'org', 'organization', 'business']), email: pick(o, ['email', 'e_mail']).toLowerCase(), cwp_exp, bad_cwp: rawCwp && !cwp_exp ? rawCwp : undefined };
   });
 }
 

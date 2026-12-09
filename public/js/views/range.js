@@ -1,11 +1,21 @@
-import { h, clear, toast, modal, confirmDialog, fmtTime, fmtValue, fmtWhen, debounce } from '../util.js';
+import { h, clear, toast, modal, confirmDialog, fmtTime, fmtValue, fmtWhen, debounce, fmtClock } from '../util.js';
 import * as A from '../api.js';
 
 const QKEY = 'cst_range_queue_v1';
 const loadQueue = () => { try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch { return []; } };
 const saveQueue = (q) => localStorage.setItem(QKEY, JSON.stringify(q));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
-const localMidnightUtc = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString().slice(0, 19); };
+// Sights is a two-way toggle. Older free-text values ("red dot", "irons") are read into one of the two sides.
+const SIGHTS = ['Dot', 'Irons'];
+const normSights = (s) => (/iron/i.test(s || '') ? 'Irons' : /dot|red|optic|rmr|holo/i.test(s || '') ? 'Dot' : '');
+function sightsToggle(value, onChange) {
+  let cur = normSights(value);
+  const wrap = h('div', { class: 'seg sights', role: 'group', 'aria-label': 'Sights' });
+  const draw = () => clear(wrap).append(...SIGHTS.map((s) => h('button', { type: 'button', 'aria-pressed': String(cur === s), onclick: () => { cur = s; onChange(s); draw(); } }, s)));
+  draw();
+  return wrap;
+}
+const localMidnightUtc =() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString().slice(0, 19); };
 
 let inflight = null;
 const listeners = new Set();
@@ -41,7 +51,9 @@ export async function rangePage(el) {
   const courses = items.filter((i) => i.active && i.kind === 'time' && i.range_course);
   const procSec = Number(settings.procedural_seconds), pdSec = Number(settings.points_down_seconds);
   let people = (await A.get('/admin/people')).people;
-  const st = { person: null, course: courses[0] && courses[0].key, raw: '', proc: 0, pd: 0, gun: '', sights: '', q: '' };
+  const st = { person: null, course: courses[0] && courses[0].key, raw: '', proc: 0, pd: 0, gun: '', sights: '', q: '', church: null };
+  const atChurch = (name) => !st.church || name === st.church;
+  function setChurch(name) { st.church = name; st.q = ''; drawPicker(); drawLog(); document.getElementById('shooter-search')?.focus(); }
 
   const queueBar = h('div'), log = h('div'), pickWrap = h('div'), formWrap = h('div');
   const rawNum = () => { const n = Number(String(st.raw).replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : null; };
@@ -55,6 +67,7 @@ export async function rangePage(el) {
 
   function drawPicker() {
     clear(pickWrap);
+    if (st.church) pickWrap.append(h('div', { class: 'chip', style: 'margin-bottom:.6rem' }, h('span', null, h('span', { class: 'muted small', style: 'font-weight:400' }, 'Church: '), st.church), h('button', { 'aria-label': 'Show all churches', title: 'Show all churches', onclick: () => setChurch(null) }, '✕')));
     if (st.person) {
       pickWrap.append(h('div', { class: 'chip' }, h('span', null, st.person.name, st.person.org_name ? h('span', { class: 'muted small', style: 'font-weight:400' }, ' · ' + st.person.org_name) : ''), h('button', { 'aria-label': 'Change shooter', onclick: () => { st.person = null; st.q = ''; drawPicker(); drawForm(); document.getElementById('shooter-search')?.focus(); } }, '✕')));
       return;
@@ -63,14 +76,20 @@ export async function rangePage(el) {
     const list = h('div', { 'aria-live': 'polite' });
     function drawList() {
       clear(list);
-      const q = st.q.trim().toLowerCase(); if (!q) { list.append(h('p', { class: 'muted small' }, `${people.length} people on the roster`)); return; }
-      const hits = people.filter((p) => p.name.toLowerCase().includes(q) || (p.org_name || '').toLowerCase().includes(q)).slice(0, 12);
-      list.append(hits.length ? h('div', { class: 'picklist' }, hits.map((p) => h('button', { type: 'button', onclick: () => choose(p) }, h('strong', null, p.name), h('span', { class: 'muted' }, p.org_name || 'Independent')))) : h('p', { class: 'muted' }, 'No match. Use “Add new shooter” below.'));
+      const pool = people.filter((p) => atChurch(p.org_name));
+      const q = st.q.trim().toLowerCase(); if (!q) { list.append(h('p', { class: 'muted small' }, st.church ? `${pool.length} people at ${st.church}` : `${people.length} people on the roster`)); return; }
+      // Churches whose name matches: clicking one shows only that church's runs on the right.
+      const churches = st.church ? [] : [...new Set([...orgs.map((o) => o.name), ...people.map((p) => p.org_name).filter(Boolean)])].filter((n) => n.toLowerCase().includes(q)).sort().slice(0, 5);
+      const hits = pool.filter((p) => p.name.toLowerCase().includes(q) || (p.org_name || '').toLowerCase().includes(q)).slice(0, 12);
+      if (!churches.length && !hits.length) { list.append(h('p', { class: 'muted' }, 'No match. Use “Add new shooter” below.')); return; }
+      list.append(h('div', { class: 'picklist' },
+        churches.map((n) => h('button', { type: 'button', class: 'church-pick', onclick: () => setChurch(n) }, h('strong', null, n), h('span', { class: 'muted' }, `Church · ${people.filter((p) => p.org_name === n).length} people`))),
+        hits.map((p) => h('button', { type: 'button', onclick: () => choose(p) }, h('strong', null, p.name), h('span', { class: 'muted' }, p.org_name || 'Independent')))));
     }
     pickWrap.append(input, list, h('button', { class: 'btn secondary small', style: 'margin-top:.6rem', onclick: addShooter }, '+ Add new shooter'));
     drawList();
   }
-  function choose(p) { st.person = p; st.gun = p.gun || ''; st.sights = p.sights || ''; drawPicker(); drawForm(); document.getElementById('raw-time')?.focus(); }
+  function choose(p) { st.person = p; st.gun = p.gun || ''; st.sights = normSights(p.sights); drawPicker(); drawForm(); document.getElementById('raw-time')?.focus(); }
 
   function addShooter() {
     const name = h('input', { placeholder: 'Full name', 'aria-label': 'Full name' }), church = h('select', { 'aria-label': 'Church' }, h('option', { value: '' }, 'Independent'), orgs.map((o) => h('option', { value: o.id }, o.name)));
@@ -98,9 +117,9 @@ export async function rangePage(el) {
     saveBtn = h('button', { class: 'btn big', style: 'height:100%', onclick: save }, 'Save score');
     formWrap.append(
       h('div', { style: 'margin:.8rem 0 .4rem', class: 'muted small' }, 'COURSE'),
-      h('div', { class: 'courses', role: 'group', 'aria-label': 'Course' }, courses.map((c) => h('button', { type: 'button', 'aria-pressed': String(st.course === c.key), onclick: (e) => { st.course = c.key; formWrap.querySelectorAll('.courses button').forEach((b) => b.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true'); drawFinal(); } }, c.name))),
-      h('div', { class: 'row', style: 'margin-top:.8rem' }, h('label', { class: 'field grow', style: 'margin:0' }, h('span', null, 'Gun'), h('input', { value: st.gun, 'aria-label': 'Gun', placeholder: 'e.g. Glock 48', oninput: (e) => { st.gun = e.target.value; } })),
-        h('label', { class: 'field grow', style: 'margin:0' }, h('span', null, 'Sights'), h('input', { value: st.sights, 'aria-label': 'Sights', placeholder: 'Dot / Irons', oninput: (e) => { st.sights = e.target.value; } }))),
+      h('div', { class: 'courses', role: 'group', 'aria-label': 'Course' }, courses.map((c) => h('button', { type: 'button', 'aria-pressed': String(st.course === c.key), onclick: (e) => { st.course = c.key; drawClass(); formWrap.querySelectorAll('.courses button').forEach((b) => b.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true'); drawFinal(); } }, c.name))),
+      h('label', { class: 'field', style: 'margin:.8rem 0 0' }, h('span', null, 'Gun'), h('input', { value: st.gun, 'aria-label': 'Gun', placeholder: 'e.g. Glock 48', oninput: (e) => { st.gun = e.target.value; } })),
+      h('div', { class: 'field', style: 'margin:.8rem 0 0' }, h('span', null, 'Sights'), sightsToggle(st.sights, (s) => { st.sights = s; })),
       h('label', { class: 'field', style: 'margin-top:.8rem' }, h('span', null, 'Raw time (seconds)'), raw),
       h('div', { class: 'steps' }, stepper('# Procedurals', 'proc'), stepper('Points down', 'pd')),
       h('div', { class: 'savebar' }, finalBox, saveBtn));
@@ -131,35 +150,93 @@ export async function rangePage(el) {
   async function drawLog() {
     let rows = [];
     try { rows = (await A.get('/admin/results?since=' + localMidnightUtc())).results; } catch { /* offline: show pending only */ }
-    const pending = loadQueue().slice().reverse();
+    todayRuns = rows; drawClass();
+    let pending = loadQueue().slice().reverse();
+    const total = rows.length + pending.length;
+    rows = rows.filter((r) => atChurch(r.org_name)); pending = pending.filter((p) => atChurch(p.church));
     const nameOf = (k) => (items.find((i) => i.key === k) || { name: k }).name;
     clear(log).append(
-      h('div', { class: 'row', style: 'margin-bottom:.4rem' }, h('h2', { style: 'margin:0' }, 'This session'), h('span', { class: 'muted small' }, `${rows.length + pending.length} entries today`)),
+      h('div', { class: 'row', style: 'margin-bottom:.4rem' }, h('h2', { style: 'margin:0' }, st.church ? `This session · ${st.church}` : 'This session'),
+        h('span', { class: 'muted small' }, st.church ? `${rows.length + pending.length} of ${total} entries today` : `${total} entries today`),
+        st.church && h('button', { class: 'btn secondary small', onclick: () => setChurch(null) }, 'Show all churches')),
       h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Church', 'Name', 'Gun / Sights', 'Course', 'Raw', '# Proc', 'Pts down', 'Final', ''].map((t, i) => h('th', { class: i >= 4 && i < 8 ? 'r' : '' }, t)))),
         h('tbody', null,
           pending.map((p) => h('tr', { class: 'pending' }, h('td', null, p.church || ''), h('td', null, p.name, ' ', h('span', { class: 'badge warn' }, 'pending sync')), h('td', null, [p.body.gun, p.body.sights].filter(Boolean).join(' / ')), h('td', null, nameOf(p.course)), h('td', { class: 'r' }, fmtTime(p.body.raw_time)), h('td', { class: 'r' }, p.body.procedurals), h('td', { class: 'r' }, p.body.points_down), h('td', { class: 'r' }, h('strong', null, fmtTime(p.final))), h('td'))),
           rows.map((r) => h('tr', null, h('td', null, r.org_name || ''), h('td', null, r.person_name, h('div', { class: 'muted small' }, fmtWhen(r.recorded_at))), h('td', null, [r.gun, r.sights].filter(Boolean).join(' / ')), h('td', null, r.item_name),
             h('td', { class: 'r' }, fmtTime(r.raw_time)), h('td', { class: 'r' }, r.procedurals ?? ''), h('td', { class: 'r' }, r.points_down ?? ''), h('td', { class: 'r' }, h('strong', null, fmtTime(r.value))),
             h('td', { class: 'right nowrap' }, h('button', { class: 'btn secondary small', onclick: () => editResult(r) }, 'Edit'), ' ', h('button', { class: 'btn danger small', 'aria-label': `Delete ${r.person_name} ${r.item_name}`, onclick: async () => { if (await confirmDialog(`Delete ${r.person_name}’s ${r.item_name} run (${fmtTime(r.value)})?`)) { await A.del('/admin/results/' + r.id); toast('Deleted'); drawLog(); } } }, '✕')))),
-          !rows.length && !pending.length && h('tr', null, h('td', { colspan: 9, class: 'muted' }, 'Nothing yet today. Pick a shooter on the left to log the first run.'))))));
+          !rows.length && !pending.length && h('tr', null, h('td', { colspan: 9, class: 'muted' }, st.church ? `No runs for ${st.church} yet today.` : 'Nothing yet today. Pick a shooter on the left to log the first run.'))))));
   }
 
   function editResult(r) {
     const raw = h('input', { inputmode: 'decimal', value: r.raw_time ?? r.value, 'aria-label': 'Raw time' }), proc = h('input', { inputmode: 'numeric', value: r.procedurals ?? 0, 'aria-label': 'Procedurals' }), pd = h('input', { inputmode: 'numeric', value: r.points_down ?? 0, 'aria-label': 'Points down' });
-    const gun = h('input', { value: r.gun || '', 'aria-label': 'Gun' }), sights = h('input', { value: r.sights || '', 'aria-label': 'Sights' });
+    const gun = h('input', { value: r.gun || '', 'aria-label': 'Gun' });
+    let sightsVal = r.sights || ''; // left as-is unless a side is tapped
+    const sights = sightsToggle(r.sights, (s) => { sightsVal = s; });
     const err = h('div', { class: 'error', role: 'alert' });
     modal(`Edit ${r.person_name} — ${r.item_name}`, h('div', null, h('label', { class: 'field' }, h('span', null, 'Raw time'), raw), h('div', { class: 'row' }, h('label', { class: 'field grow' }, h('span', null, '# Procedurals'), proc), h('label', { class: 'field grow' }, h('span', null, 'Points down'), pd)),
-      h('div', { class: 'row' }, h('label', { class: 'field grow' }, h('span', null, 'Gun'), gun), h('label', { class: 'field grow' }, h('span', null, 'Sights'), sights)), err), { actions: (close) => [
+      h('div', { class: 'row' }, h('label', { class: 'field grow' }, h('span', null, 'Gun'), gun), h('div', { class: 'field grow' }, h('span', null, 'Sights'), sights)), err), { actions: (close) => [
       h('button', { class: 'btn secondary', onclick: close }, 'Cancel'),
-      h('button', { class: 'btn', onclick: async () => { try { await A.patch('/admin/results/' + r.id, { raw_time: raw.value.replace(',', '.'), procedurals: proc.value, points_down: pd.value, gun: gun.value, sights: sights.value }); close(); toast('Updated'); drawLog(); } catch (e) { err.textContent = e.message; } } }, 'Save')] });
+      h('button', { class: 'btn', onclick: async () => { try { await A.patch('/admin/results/' + r.id, { raw_time: raw.value.replace(',', '.'), procedurals: proc.value, points_down: pd.value, gun: gun.value, sights: sightsVal }); close(); toast('Updated'); drawLog(); } catch (e) { err.textContent = e.message; } } }, 'Save')] });
+  }
+
+  // ---- Today's class: who signed up / checked in, in shooting order ----------------
+  // Order: sign-up order by default; or by church, last name, or "course" (who still needs the selected course first).
+  let classes = [], classSel = null, todayRuns = [];
+  let order = localStorage.getItem('cst_range_order') || 'signup';
+  const classWrap = h('div');
+  async function loadClasses() {
+    try { ({ classes } = await A.get('/range/classes')); } catch { return; } // offline: keep the last list
+    if (!classes.some((c) => c.id === classSel)) classSel = (classes.find((c) => c.canCheckIn) || classes[0] || {}).id ?? null;
+    drawClass();
+  }
+  const lastName = (n) => { const w = n.trim().split(/\s+/); return (w[w.length - 1] + ' ' + w.slice(0, -1).join(' ')).toLowerCase(); };
+  const didCourse = (pid) => todayRuns.some((r) => r.person_id === pid && r.item_key === st.course);
+  function sortPeople(list) {
+    const bySignup = (a, b) => a.signed_up_at.localeCompare(b.signed_up_at);
+    const cmp = { signup: bySignup, church: (a, b) => (a.org_name || '').localeCompare(b.org_name || '') || bySignup(a, b),
+      lastname: (a, b) => lastName(a.name).localeCompare(lastName(b.name)),
+      course: (a, b) => Number(didCourse(a.person_id)) - Number(didCourse(b.person_id)) || bySignup(a, b) }[order] || bySignup;
+    return list.slice().sort(cmp);
+  }
+  async function pickFromClass(pid) {
+    let p = people.find((x) => x.id === pid);
+    if (!p) { people = (await A.get('/admin/people')).people; p = people.find((x) => x.id === pid); }
+    if (p) { st.church = null; choose(p); drawLog(); }
+  }
+  function drawClass() {
+    clear(classWrap);
+    if (!classes.length) return;
+    const c = classes.find((x) => x.id === classSel); if (!c) return;
+    const here = sortPeople(c.people.filter((p) => p.checked_in_at)), coming = sortPeople(c.people.filter((p) => !p.checked_in_at));
+    const courseName = (courses.find((x) => x.key === st.course) || {}).name || '';
+    const checkin = (p, undo) => async (e) => { e.stopPropagation(); try { await A.post(`/range/classes/${c.id}/checkin`, { person_id: p.person_id, undo }); await loadClasses(); } catch (err) { toast(err.message, true); } };
+    const entry = (p, i, isHere) => h('div', { class: 'class-entry' + (isHere ? '' : ' waiting') },
+      h('button', { type: 'button', class: 'pick', disabled: !isHere, onclick: () => pickFromClass(p.person_id), title: isHere ? 'Log a run for ' + p.name : '' },
+        h('span', { class: 'num' }, isHere ? String(i + 1) : ''), h('strong', null, p.name), h('span', { class: 'muted' }, p.org_name || 'Independent'),
+        isHere && didCourse(p.person_id) && h('span', { class: 'badge ok', title: `Shot ${courseName} today` }, '\u2713 ' + courseName)),
+      isHere ? h('button', { type: 'button', class: 'btn secondary small', 'aria-label': `Undo check-in for ${p.name}`, onclick: checkin(p, true) }, 'Undo')
+        : h('button', { type: 'button', class: 'btn small', onclick: checkin(p, false) }, 'Check in'));
+    classWrap.append(h('div', { class: 'card', style: 'margin-bottom:1rem' },
+      h('div', { class: 'row', style: 'justify-content:space-between' },
+        h('h2', { style: 'margin:0' }, 'Today\u2019s class'),
+        classes.length > 1 ? h('select', { 'aria-label': 'Class', style: 'width:auto', onchange: (e) => { classSel = Number(e.target.value); drawClass(); } },
+          classes.map((x) => h('option', { value: x.id, selected: x.id === c.id }, `${x.org_name}: ${x.title}, ${fmtClock(x.start_time)}`)))
+          : h('span', { class: 'muted' }, `${c.org_name}: ${c.title}, ${fmtClock(c.start_time)} to ${fmtClock(c.end_time)}`)),
+      h('div', { class: 'row', style: 'margin:.6rem 0', role: 'group', 'aria-label': 'Shooting order' }, h('span', { class: 'muted small' }, 'ORDER'),
+        h('div', { class: 'seg' }, [['signup', 'Sign-up'], ['church', 'Church'], ['lastname', 'Last name'], ['course', 'Course']].map(([k, label]) =>
+          h('button', { type: 'button', 'aria-pressed': String(order === k), title: k === 'course' ? `Who still needs ${courseName || 'the selected course'} goes first` : '', onclick: () => { order = k; localStorage.setItem('cst_range_order', k); drawClass(); } }, label)))),
+      here.length ? h('div', { class: 'class-list' }, here.map((p, i) => entry(p, i, true))) : h('p', { class: 'muted' }, 'No one has checked in yet.'),
+      coming.length > 0 && h('div', null, h('div', { class: 'muted small', style: 'margin:.7rem 0 .3rem' }, `COMING, NOT CHECKED IN (${coming.length})`), h('div', { class: 'class-list' }, coming.map((p, i) => entry(p, i, false)))),
+      h('p', { class: 'muted small', style: 'margin:.6rem 0 0' }, 'Tap a name to log their run. Walk-ins: use the search under \u201cLog a run\u201d.')));
   }
 
   const refreshAll = () => { drawQueue(); drawLog(); };
-  drawPicker(); drawForm(); drawQueue(); await drawLog();
-  el.append(queueBar, h('div', { class: 'rangegrid' }, h('div', { class: 'card rangeform' }, h('h2', { style: 'margin-top:0' }, 'Log a run'), pickWrap, formWrap), log));
+  drawPicker(); drawForm(); drawQueue(); await drawLog(); await loadClasses();
+  el.append(queueBar, classWrap, h('div', { class: 'rangegrid' }, h('div', { class: 'card rangeform' }, h('h2', { style: 'margin-top:0' }, 'Log a run'), pickWrap, formWrap), log));
 
   // Keep trying while this page is open; stop when navigating away.
-  const timer = setInterval(() => { if (!document.body.contains(queueBar) && !document.body.contains(log)) { clearInterval(timer); window.removeEventListener('online', onOnline); return; } if (loadQueue().length) flushQueue(refreshAll); }, 15000);
+  const timer = setInterval(() => { if (!document.body.contains(queueBar) && !document.body.contains(log)) { clearInterval(timer); window.removeEventListener('online', onOnline); return; } if (loadQueue().length) flushQueue(refreshAll); loadClasses(); }, 15000);
   const onOnline = () => flushQueue(refreshAll);
   window.addEventListener('online', onOnline);
   if (loadQueue().length) flushQueue(refreshAll);

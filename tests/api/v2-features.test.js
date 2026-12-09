@@ -175,3 +175,51 @@ test('expired sessions and reset tokens are purged', async () => {
   purgeExpired(s.db);
   assert.equal(s.db.prepare("SELECT COUNT(*) c FROM sessions WHERE token_hash='old'").get().c, 0);
 });
+
+// ---------------------------------------------------------------- shooters set their own church
+test('a shooter can pick their own church or go Independent, but not move someone else', async () => {
+  const other = (await admin.post('/api/admin/orgs', { name: 'Other Works' })).json.id;
+  const me = await signup(s.base, 'Pat Picker', 'pat@example.com');
+  const meId = await pidOf(me);
+  assert.deepEqual((await me.get('/api/churches')).json.orgs.map((o) => o.name).filter((n) => ['Other Works', 'Season Church'].includes(n)).sort(), ['Other Works', 'Season Church']);
+  assert.equal((await me.patch(`/api/people/${meId}`, { org_id: other })).status, 200);
+  assert.equal((await me.get('/api/auth/me')).json.user.person.org.name, 'Other Works');
+  assert.equal((await me.patch(`/api/people/${meId}`, { org_id: orgId })).status, 200, 'can switch churches');
+  assert.equal((await me.patch(`/api/people/${meId}`, { org_id: 999999 })).status, 404);
+  assert.equal((await me.patch(`/api/people/${meId}`, { org_id: null })).status, 200);
+  assert.equal((await me.get('/api/auth/me')).json.user.person.org, null, 'Independent');
+
+  // a church admin can edit a member's profile but not move them to another church
+  const lead = await signup(s.base, 'Lee Leader', 'lee@example.com');
+  await me.patch(`/api/people/${meId}`, { org_id: orgId });
+  await admin.post(`/api/admin/orgs/${orgId}/admins`, { email: 'lee@example.com' });
+  assert.equal((await lead.patch(`/api/people/${meId}`, { org_id: other })).status, 403);
+  assert.equal((await admin.patch(`/api/people/${meId}`, { org_id: other })).status, 200, 'program admins can');
+});
+
+// ---------------------------------------------------------------- church logo
+test('church logo: leaders upload and remove it, members see it in their header, only real images allowed', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const org = (await admin.post('/api/admin/orgs', { name: 'Logo Works' })).json.id;
+  const lead = await signup(s.base, 'Lo Leader', 'lo@example.com');
+  await admin.post(`/api/orgs/${org}/admins`, { email: 'lo@example.com' });
+  const member = await signup(s.base, 'Mo Member', 'mo@example.com');
+  await member.patch(`/api/people/${await pidOf(member)}`, { org_id: org });
+  const outsider = await signup(s.base, 'Oz Outside', 'oz@example.com');
+
+  assert.equal((await member.get('/api/auth/me')).json.user.brand, null, 'no logo yet');
+  assert.equal((await member.put(`/api/orgs/${org}/logo`, { data: png })).status, 403, 'members cannot set it');
+  assert.equal((await lead.put(`/api/orgs/${org}/logo`, { data: Buffer.from('<svg onload="alert(1)"/>').toString('base64') })).status, 400, 'no SVG');
+  assert.equal((await lead.put(`/api/orgs/${org}/logo`, { data: Buffer.alloc(101 * 1024, 0x89).toString('base64') })).status, 400, 'size limit');
+  const up = await lead.put(`/api/orgs/${org}/logo`, { data: png });
+  assert.equal(up.status, 200);
+
+  for (const c of [lead, member]) assert.equal((await c.get('/api/auth/me')).json.user.brand.logo_url, up.json.logo_url);
+  assert.equal((await outsider.get('/api/auth/me')).json.user.brand, null, 'other churches unaffected');
+  const img = await member.get(up.json.logo_url);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+
+  assert.equal((await lead.del(`/api/orgs/${org}/logo`)).status, 200);
+  assert.equal((await member.get('/api/auth/me')).json.user.brand, null);
+});

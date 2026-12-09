@@ -1,6 +1,6 @@
-# CST Training Tracker
+# Safety Team Training Tracker
 
-Tablet-friendly tracker for a Church Safety Team training program: a digital version of the posted *Defensive Pistol Qualification* sheet, a range-day score entry screen (the clipboard), and logins for participants, churches/businesses, and program admins.
+Tablet-friendly tracker for a safety team training program (churches or businesses): a digital version of the posted *Defensive Pistol Qualification* sheet, a range-day score entry screen (the clipboard), and logins for participants, churches/businesses, and program admins.
 
 ## Run it
 Requires **Node.js 22.13 or newer** (`node -v` to check; get the LTS from nodejs.org).
