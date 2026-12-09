@@ -101,7 +101,7 @@ function shell(route) {
   const cur = items.find(([r]) => r.split('/')[0] === head);
   const me = state.me;
   const bar = h('header', { class: 'topbar noprint' },
-    h('a', { class: 'brand', href: '#/' }, me && me.brand ? h('img', { class: 'church-logo', src: me.brand.logo_url, alt: me.brand.name + ' logo' }) : '🎯 ', h('span', null, state.programName)),
+    h('a', { class: 'brand', href: '#/' }, me && me.brand ? h('img', { class: 'church-logo', src: me.brand.logo_url, alt: me.brand.name + ' logo' }) : h('img', { class: 'app-mark', src: '/icon.svg', alt: '', width: 36, height: 36 }), h('span', null, state.programName)),
     h('nav', { class: 'tabs', 'aria-label': 'Main' }, items.map(([r, label]) => h('a', { href: '#/' + r, 'aria-current': cur && cur[0] === r ? 'page' : null }, label))),
     me && h('div', { class: 'userbox' },
       h('button', { class: 'btn light small', onclick: accountDialog }, me.name.split(' ')[0]),

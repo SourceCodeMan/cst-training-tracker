@@ -21,7 +21,7 @@ export function homePage(el) {
   // A function, not one element: the same node appended twice would just move to the second spot.
   const start = () => (signedIn() ? cta('Open the app', '#/' + (state.me.roles.participant ? 'me' : 'board')) : cta('Create a free account', '#/signup'));
   el.append(h('div', { class: 'mk' },
-    h('section', { class: 'mk-hero' },
+    h('section', { class: 'mk-hero art' },
       h('p', { class: 'mk-kicker' }, 'For church and business safety teams'),
       h('h1', null, 'Run range day without the clipboard.'),
       h('p', { class: 'mk-lead' }, 'Schedule classes, check shooters in, score every run on a tablet, and see everyone’s progress on one board. Built for the people who keep their congregation or workplace safe.'),
