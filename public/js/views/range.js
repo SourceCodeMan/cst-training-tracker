@@ -46,7 +46,7 @@ export function flushQueue(onProgress) {
 
 export async function rangePage(el) {
   const { state } = await import('../main.js');
-  if (!(state.me.roles.admin || state.me.roles.scorer)) { el.append(h('div', { class: 'card' }, h('h1', null, 'Range Entry'), h('p', { class: 'error' }, 'Range officers only. Ask the program admin if you score at the range.'))); return; }
+  if (!(state.me.roles.admin || state.me.roles.scorer)) { el.append(h('div', { class: 'card' }, h('h1', null, 'Range Entry'), h('p', { class: 'error' }, 'Range officers only. Your instructor can add you to their session as a range officer.'))); return; }
   const [{ items }, { settings }, { orgs }] = await Promise.all([A.get('/admin/items'), A.get('/admin/settings'), A.get('/admin/orgs-list')]);
   const courses = items.filter((i) => i.active && i.kind === 'time' && i.range_course);
   const procSec = Number(settings.procedural_seconds), pdSec = Number(settings.points_down_seconds);
@@ -96,7 +96,8 @@ export async function rangePage(el) {
     const err = h('div', { class: 'error', role: 'alert' });
     modal('Add new shooter', h('div', null, h('label', { class: 'field' }, h('span', null, 'Name'), name), h('label', { class: 'field' }, h('span', null, 'Church'), church), err), { actions: (close) => [
       h('button', { class: 'btn secondary', onclick: close }, 'Cancel'),
-      h('button', { class: 'btn', onclick: async () => { try { const r = await A.post('/admin/people', { name: name.value, org_id: church.value || null }); people = (await A.get('/admin/people')).people; close(); choose(people.find((p) => p.id === r.id)); } catch (e) { err.textContent = e.message; } } }, 'Add & select')] });
+      h('button', { class: 'btn', onclick: async () => { try { const { state } = await import('../main.js'); const sid = (state.me.sessions.find((x) => x.role !== 'member' && !x.archived) || {}).id;
+          const r = await A.post('/admin/people', { name: name.value, org_id: church.value || null, session_id: sid }); people = (await A.get('/admin/people')).people; close(); choose(people.find((p) => p.id === r.id)); } catch (e) { err.textContent = e.message; } } }, 'Add & select')] });
   }
 
   function stepper(label, key) {

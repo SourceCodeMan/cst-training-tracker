@@ -7,10 +7,10 @@ const { hashPassword } = require('../../src/auth');
 const TABLET_LANDSCAPE = { width: 1180, height: 820 };
 const TABLET_PORTRAIT = { width: 820, height: 1180 };
 
-/** An all-day class today at every church, as on a real range night. Nobody is signed up yet. */
+/** An all-day class today in every session, as on a real range night. Nobody is signed up yet. */
 function addTodaysClasses(db) {
   const d = new Date(), ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  for (const o of db.prepare('SELECT id FROM orgs').all()) db.prepare("INSERT INTO classes (org_id,title,on_date,start_time,end_time) VALUES (?,'Range night',?,'00:00','23:59')").run(o.id, ymd);
+  for (const x of db.prepare('SELECT id FROM training_sessions').all()) db.prepare("INSERT INTO classes (session_id,title,on_date,start_time,end_time) VALUES (?,'Range night',?,'00:00','23:59')").run(x.id, ymd);
 }
 
 /** Open Range Entry with no shooter selected (it auto-selects the next checked-in shooter). */
@@ -44,7 +44,6 @@ async function startE2E() {
   const srv = await startServer();
   seedDemo(srv.db);
   addTodaysClasses(srv.db);
-  srv.db.prepare("UPDATE settings SET value='private' WHERE key='board_visibility'").run();
   const browser = await launchBrowser();
   return { ...srv, browser, async close() { await browser.close(); await srv.close(); } };
 }

@@ -9,7 +9,7 @@ const SUBTITLE = { ro_attend: 'attended', ro_target: 'on target / A-zone', a2: '
  */
 export function boardTable(data, opts = {}) {
   const { items, rows, summary } = data;
-  const showCwp = rows.some((r) => r.cwp_exp !== undefined);
+  const showCwp = !opts.hidePermits && rows.some((r) => r.cwp_exp !== undefined);
   const showOrg = data.scope.type === 'team';
   const q = (opts.search || '').trim().toLowerCase();
   const shown = q ? rows.filter((r) => r.name.toLowerCase().includes(q) || (r.org_name || '').toLowerCase().includes(q)) : rows;
@@ -77,20 +77,33 @@ export function legend() {
     h('span', { class: 'muted' }, 'Best score per course. Times are seconds (lower is better). Tap a column heading to sort.'));
 }
 
-/** Season (year) picker. */
-export function seasonPicker(data, onChange) {
-  return h('select', { 'aria-label': 'Season', style: 'width:auto', onchange: (e) => onChange(e.target.value) },
-    data.seasons.map((y) => h('option', { value: y, selected: String(y) === String(data.season) }, `${y} season`)), h('option', { value: 'all', selected: data.season === 'all' }, 'All seasons'));
+/** Session picker: the sessions this person is part of; "All sessions" for the admin or a church's own leader. */
+export function sessionPicker(data, onChange) {
+  if (!data.sessions || (!data.sessions.length && !data.canAll)) return h('span');
+  return h('select', { 'aria-label': 'Session', style: 'width:auto', onchange: (e) => onChange(e.target.value) },
+    data.sessions.map((x) => h('option', { value: x.id, selected: String(x.id) === String(data.session) }, x.name)),
+    data.canAll ? h('option', { value: 'all', selected: data.session === 'all' }, 'All sessions') : null);
+}
+
+/** Shown instead of a board when someone is in no session yet. */
+export function noSessionCard() {
+  const code = h('input', { placeholder: 'Session code (optional)', 'aria-label': 'Session code', autocapitalize: 'characters', style: 'flex:1' });
+  return h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'You’re not in a session yet'),
+    h('p', null, 'Boards show the people in your training sessions. You join one when your instructor adds you or your church. Some instructors also hand out a session code:'),
+    h('div', { class: 'row' }, code, h('button', { class: 'btn', onclick: async () => {
+      try { await A.post('/sessions/enroll', { code: code.value }); const m = await import('../main.js'); await m.refreshMe(); toast('You joined the session'); m.render(); } catch (e) { toast(e.message, true); }
+    } }, 'Join session')));
 }
 
 /** Big-screen board for a TV at the range: no controls, refreshes itself every minute. */
-export async function kioskBoard(el) {
+export async function kioskBoard(el, params = []) {
   const wrap = h('div');
   let sort = 'a2', dir = 'asc';
+  const session = params[0] || '';
   const load = async () => {
-    const data = await A.get(`/board?sort=${encodeURIComponent(sort)}&dir=${dir}`);
-    clear(wrap).append(h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:.5rem' }, h('h1', { style: 'margin:0' }, `${data.season} \u00B7 ${data.programName}`), h('span', { class: 'muted' }, 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))),
-      boardTable(data, { sort, dir, onSort: async (k) => { if (sort === k) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = k; dir = 'asc'; } await load(); } }), h('div', { style: 'margin-top:.5rem' }, legend()));
+    const data = await A.get(`/board?sort=${encodeURIComponent(sort)}&dir=${dir}${session ? '&session=' + session : ''}`);
+    clear(wrap).append(h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:.5rem' }, h('h1', { style: 'margin:0' }, `${data.sessionName || ''} \u00B7 ${data.programName}`), h('span', { class: 'muted' }, 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))),
+      boardTable(data, { sort, dir, hidePermits: true, onSort: async (k) => { if (sort === k) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = k; dir = 'asc'; } await load(); } }), h('div', { style: 'margin-top:.5rem' }, legend()));
   };
   await load();
   const t = setInterval(() => { if (!wrap.isConnected) { clearInterval(t); return; } load().catch(() => {}); }, 60000);
@@ -111,26 +124,37 @@ function summarizeRows(rows, items) {
 }
 
 export async function teamBoard(el) {
-  let sort = 'a2', dir = 'asc', search = '', churchFilter = '', season = '';
-  const area = h('div'), title = h('h1', { style: 'margin:0' }, 'Team Board'), sub = h('div', { class: 'muted small' }), seasonSlot = h('div');
+  const { state } = await import('../main.js');
+  const me = state.me;
+  // "My church": the leader's church, else the shooter's own. Program admins and instructors pick from a list instead.
+  const mine = me.roles.orgAdminOf[0] || (me.person && me.person.org) || null;
+  let sort = 'a2', dir = 'asc', search = '', churchFilter = '', session = '', scope = mine && !me.roles.admin ? 'mine' : 'all';
+  const area = h('div'), title = h('h1', { style: 'margin:0' }, 'Team Board'), sub = h('div', { class: 'muted small' }), controls = h('div', { class: 'row noprint', style: 'margin-bottom:.7rem' });
   let data;
   const draw = () => {
     clear(area);
     let view = data;
-    if (churchFilter) { const rows = data.rows.filter((r) => (r.org_name || '') === churchFilter); view = { ...data, rows, summary: summarizeRows(rows, data.items) }; }
-    sub.textContent = `Sorted by ${(data.items.find((i) => i.key === sort) || { name: sort }).name} · ${view.rows.length} people`;
+    if (churchFilter) { const rows = data.rows.filter((r) => (r.org_name || 'Independent') === churchFilter); view = { ...data, rows, summary: summarizeRows(rows, data.items) }; }
+    sub.textContent = `${scope === 'mine' ? mine.name + ' only' : 'Everyone in this session'} · sorted by ${(data.items.find((i) => i.key === sort) || { name: sort }).name} · ${view.rows.length} people`;
     area.append(boardTable(view, { sort, dir, search, onSort: async (k) => { if (sort === k) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = k; dir = 'asc'; } await load(); } }));
   };
-  async function load() { data = await A.get(`/board?sort=${encodeURIComponent(sort)}&dir=${dir}${season ? '&season=' + season : ''}`); seasonSlot.replaceChildren(seasonPicker(data, async (v) => { season = v; await load(); })); title.textContent = `${data.season === 'all' ? 'All seasons' : data.season} · ${data.programName}`; draw(); }
+  const query = () => `sort=${encodeURIComponent(sort)}&dir=${dir}${session ? '&session=' + session : ''}${scope === 'mine' ? '&org=' + mine.id : ''}`;
+  async function load() {
+    data = await A.get('/board?' + query());
+    if (data.session == null) { clear(el).append(noSessionCard()); return; }
+    session = String(data.session);
+    title.textContent = `${data.sessionName} · ${data.programName}`;
+    const churches = [...new Set(data.rows.map((r) => r.org_name || 'Independent'))].sort();
+    if (churchFilter && !churches.includes(churchFilter)) churchFilter = '';
+    const seg = (val, label) => h('button', { class: 'btn small ' + (scope === val ? '' : 'secondary'), 'aria-pressed': String(scope === val), onclick: async () => { scope = val; churchFilter = ''; await load(); } }, label);
+    controls.replaceChildren(...[h('div', { class: 'grow' }, title, sub),
+      mine ? h('div', { class: 'row', role: 'group', 'aria-label': 'Whose scores', style: 'gap:.3rem' }, seg('mine', 'My church'), seg('all', 'Everyone in session')) : null,
+      h('div', { style: 'width:13rem' }, h('input', { type: 'search', placeholder: 'Search name or church', 'aria-label': 'Search', value: search, oninput: debounce((e) => { search = e.target.value; draw(); }, 150) })),
+      scope === 'all' && churches.length > 1 ? h('div', { style: 'width:12rem' }, h('select', { 'aria-label': 'Filter by church', onchange: (e) => { churchFilter = e.target.value; draw(); } }, h('option', { value: '' }, 'All churches'), churches.map((c) => h('option', { value: c, selected: c === churchFilter }, c)))) : null,
+      sessionPicker(data, async (v) => { session = v; await load(); }),
+      h('button', { class: 'btn secondary', onclick: () => { location.href = '/api/board.csv?' + query(); } }, 'Export CSV'), h('button', { class: 'btn secondary', onclick: () => window.print() }, 'Print'), h('a', { class: 'btn secondary', href: '#/kiosk/' + session }, 'TV mode')].filter(Boolean));
+    draw();
+  }
+  el.append(controls, area, h('div', { style: 'margin-top:.6rem' }, legend()));
   await load();
-  const churches = [...new Set(data.rows.map((r) => r.org_name || '').filter(Boolean))].sort();
-  // A shooter who belongs to a church starts on that church; "All churches" and the others stay one pick away.
-  // Program admins keep the whole-program view.
-  const { state } = await import('../main.js');
-  const myChurch = state.me && !state.me.roles.admin && state.me.person && state.me.person.org ? state.me.person.org.name : '';
-  if (myChurch && churches.includes(myChurch)) { churchFilter = myChurch; draw(); }
-  const s = h('input', { type: 'search', placeholder: 'Search name or church', 'aria-label': 'Search', oninput: debounce((e) => { search = e.target.value; draw(); }, 150) });
-  const f = h('select', { 'aria-label': 'Filter by church', onchange: (e) => { churchFilter = e.target.value; draw(); } }, h('option', { value: '' }, 'All churches'), churches.map((c) => h('option', { value: c, selected: c === churchFilter }, c)));
-  el.append(h('div', { class: 'row noprint', style: 'margin-bottom:.7rem' }, h('div', { class: 'grow' }, title, sub), h('div', { style: 'width:14rem' }, s), h('div', { style: 'width:12rem' }, f), seasonSlot,
-    h('button', { class: 'btn secondary', onclick: () => { location.href = '/api/board.csv' + (season ? '?season=' + season : ''); } }, 'Export CSV'), h('button', { class: 'btn secondary', onclick: () => window.print() }, 'Print'), h('a', { class: 'btn secondary', href: '#/kiosk' }, 'TV mode')), area, h('div', { style: 'margin-top:.6rem' }, legend()));
 }

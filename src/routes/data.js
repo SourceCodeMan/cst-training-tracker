@@ -1,8 +1,9 @@
 'use strict';
 const express = require('express');
-const { requireUser, isOrgAdmin, canViewPerson } = require('../auth');
-const { bad, forbidden, notFound, str, toId, optNum, audit, getSettings, EMAIL_RE, randomCode, parseSeason, ApiError } = require('../http');
-const { loadBoard, personDetail, activeItems, canViewTeam, permitInfo } = require('../boardData');
+const { requireUser, isOrgAdmin } = require('../auth');
+const realm = require('../realm');
+const { bad, forbidden, notFound, str, toId, optNum, audit, getSettings, EMAIL_RE, randomCode, ApiError } = require('../http');
+const { loadBoard, personDetail, activeItems, permitInfo, sessionList } = require('../boardData');
 const { csvCell, normDate } = require('../practiscore');
 const billing = require('../billing');
 
@@ -11,25 +12,34 @@ module.exports = (ctx) => {
   const r = express.Router();
 
   const getPerson = (id) => db.prepare('SELECT * FROM people WHERE id=?').get(id) || (() => { throw notFound('Person not found'); })();
-  const getOrg = (id) => db.prepare('SELECT * FROM orgs WHERE id=?').get(id) || (() => { throw notFound('Church not found'); })();
-  const mustOrgAdmin = (req, orgId) => { if (!req.user) throw new (require('../http').ApiError)(401, 'Please sign in'); if (!isOrgAdmin(req.user, orgId)) throw forbidden('You are not an admin of this church'); };
+  const getOrg = (id) => db.prepare('SELECT * FROM orgs WHERE id=?').get(id) || (() => { throw notFound('Organization not found'); })();
+  const mustOrgAdmin = (req, orgId) => { if (!req.user) throw new (require('../http').ApiError)(401, 'Please sign in'); if (!isOrgAdmin(req.user, orgId)) throw forbidden('You are not an admin of this organization'); };
 
   r.get('/items', requireUser, (_req, res) => res.json({ items: activeItems(db) }));
 
   // ---- Board -------------------------------------------------------------
+  // One session at a time: the people in it and the scores shot in it. Everyone sees only sessions they are
+  // part of (see src/realm.js). "All sessions" is for the program admin, or a leader looking at their own church.
   function boardFor(req) {
-    const settings = getSettings(db);
+    if (!req.user) throw new ApiError(401, 'Please sign in');
     const orgId = req.query.org ? toId(req.query.org) : null;
-    if (orgId) {
-      getOrg(orgId);
-      if (!(canViewTeam(req.user, settings) || isOrgAdmin(req.user, orgId))) throw (req.user ? forbidden() : new (require('../http').ApiError)(401, 'Please sign in'));
-    } else if (!canViewTeam(req.user, settings)) {
-      throw (req.user ? forbidden('The full board is only visible to admins right now') : new (require('../http').ApiError)(401, 'Please sign in'));
-    }
+    if (orgId) getOrg(orgId);
+    const visible = realm.visibleSessionIds(db, req.user);
+    const ownChurch = orgId && isOrgAdmin(req.user, orgId);
+    const mayAll = req.user.is_admin || ownChurch;
+    const pool = orgId ? (req.user.is_admin ? realm.orgSessionIds(db, orgId) : realm.orgSessionIds(db, orgId).filter((id) => visible.includes(id))) : visible;
+    const sessions = sessionList(db, pool);
+    let sessionId;
+    if (req.query.session === 'all') { if (!mayAll) throw forbidden('Pick a session'); sessionId = 'all'; }
+    else if (req.query.session) { sessionId = toId(req.query.session); if (!pool.includes(sessionId)) throw forbidden('You are not part of that session'); }
+    // The program admin starts on everything; everyone else on their newest session.
+    else sessionId = req.user.is_admin && !orgId ? 'all' : sessions.length ? sessions[0].id : (mayAll ? 'all' : null);
+    if (orgId && !ownChurch && !req.user.is_admin && sessionId == null) throw forbidden('You do not share a session with this organization');
     const sort = str(req.query.sort, 30) || 'a2';
     const dir = req.query.dir === 'desc' ? 'desc' : 'asc';
-    const season = parseSeason(req.query.season);
-    return { orgId, sort, dir, data: loadBoard(db, { orgId, sort, dir, viewer: req.user, season }) };
+    const data = sessionId == null ? { items: activeItems(db), rows: [], summary: null, orgGoals: {} } : loadBoard(db, { sessionId, orgId, sort, dir, viewer: req.user });
+    const cur = sessions.find((x) => x.id === sessionId);
+    return { orgId, sort, dir, data: { ...data, session: sessionId, sessionName: sessionId === 'all' ? 'All sessions' : cur ? cur.name : null, sessions, canAll: !!mayAll } };
   }
 
   r.get('/board', (req, res) => {
@@ -40,35 +50,41 @@ module.exports = (ctx) => {
 
   r.get('/board.csv', (req, res) => {
     const { data } = boardFor(req);
-    const head = ['Name', 'Church', 'CWP exp', ...data.items.map((i) => i.name)];
+    const head = ['Name', 'Organization', 'CWP exp', ...data.items.map((i) => i.name)];
     const fmt = (it, c) => (!c.best ? '' : it.kind === 'check' ? 'X' : it.kind === 'pair' ? (c.best.value2 != null ? `${c.best.value}/${c.best.value2}` : `${c.best.value}`) : c.best.value);
     const lines = [head.map(csvCell).join(',')];
     for (const row of data.rows) lines.push([row.name, row.org_name || 'Independent', row.cwp_exp || '', ...data.items.map((it) => fmt(it, row.cells[it.key]))].map(csvCell).join(','));
-    res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="cst-board-${data.season}.csv"`).send(lines.join('\r\n') + '\r\n');
+    res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="cst-board-${String(data.sessionName || 'board').replace(/[^\w-]+/g, '-')}.csv"`).send(lines.join('\r\n') + '\r\n');
   });
 
   // ---- A person's scores + goals ----------------------------------------
   r.get('/people/:id', requireUser, (req, res) => {
     const p = getPerson(toId(req.params.id));
-    if (!canViewPerson(req.user, p)) throw forbidden();
-    res.json(personDetail(db, p, { season: parseSeason(req.query.season) }));
+    const scope = realm.scoreScope(db, req.user, p);
+    if (scope == null) throw forbidden();
+    let sessionId = 'all';
+    if (req.query.session && req.query.session !== 'all') { sessionId = toId(req.query.session); if (scope !== 'all' && !scope.includes(sessionId)) throw forbidden('You are not part of that session'); }
+    const out = personDetail(db, p, { scope, sessionId, showPermit: realm.canSeePermit(db, req.user, p) });
+    res.json({ ...out, canEdit: realm.canEditPerson(db, req.user, p) });
   });
 
   r.patch('/people/:id', requireUser, (req, res) => {
     const p = getPerson(toId(req.params.id));
-    if (!canViewPerson(req.user, p)) throw forbidden();
+    if (!realm.canEditPerson(db, req.user, p)) throw forbidden();
     const name = req.body.name !== undefined ? str(req.body.name, 100) : p.name;
     if (!name) throw bad('Name is required');
     let email = p.email;
     if (req.body.email !== undefined) { email = str(req.body.email, 200).toLowerCase() || null; if (email && !EMAIL_RE.test(email)) throw bad('Invalid email'); }
     let cwp = p.cwp_exp;
     if (req.body.cwp_exp !== undefined) { const raw = str(req.body.cwp_exp, 20); cwp = raw ? normDate(raw) : null; if (raw && !cwp) throw bad('Date must look like 2029-07-15 or 7/15/2029'); }
-    // Church: a shooter can set their own (or go Independent); program admins can set anyone's.
+    // Church: a shooter can leave theirs (go Independent); joining one takes its join code (/auth/join) or its
+    // leader adding them by email, so nobody can walk into a church's sessions uninvited. Program admins can set anyone's.
     let orgId = p.org_id;
     if (req.body.org_id !== undefined) {
-      if (!(req.user.is_admin || p.user_id === req.user.id)) throw forbidden('Only the shooter or a program admin can change their church');
+      if (!(req.user.is_admin || p.user_id === req.user.id)) throw forbidden('Only the shooter or a program admin can change their organization');
       orgId = req.body.org_id === null || req.body.org_id === '' ? null : getOrg(toId(req.body.org_id)).id;
-      if (orgId && orgId !== p.org_id && getOrg(orgId).archived_at) throw bad('That church is no longer active');
+      if (orgId && orgId !== p.org_id && !req.user.is_admin) throw forbidden('To join an organization, enter its join code, or ask its leader to add you by your email.');
+      if (orgId && orgId !== p.org_id && getOrg(orgId).archived_at) throw bad('That organization is no longer active');
       if (orgId && orgId !== p.org_id) { const gate = billing.canAddPeople(db, orgId); if (!gate.ok) throw bad(gate.reason); }
     }
     db.prepare('UPDATE people SET name=?,email=?,cwp_exp=?,org_id=? WHERE id=?').run(name, email, cwp, orgId, p.id);
@@ -77,7 +93,16 @@ module.exports = (ctx) => {
   });
 
   // Church names for the "My church" picker in Edit profile.
-  r.get('/churches', requireUser, (_req, res) => res.json({ orgs: db.prepare('SELECT id,name FROM orgs WHERE archived_at IS NULL ORDER BY name').all() }));
+  // Churches don't see every other church: only their own and ones they share a session with (the admin sees all).
+  r.get('/churches', requireUser, (req, res) => {
+    const all = db.prepare('SELECT id,name FROM orgs WHERE archived_at IS NULL ORDER BY name').all();
+    if (req.user.is_admin) return res.json({ orgs: all });
+    const sess = realm.visibleSessionIds(db, req.user);
+    const ok = new Set(sess.length ? db.prepare(`SELECT org_id FROM session_orgs WHERE session_id IN (${sess.map(() => '?').join(',')})`).all(...sess).map((r) => r.org_id) : []);
+    if (req.user.person && req.user.person.org_id) ok.add(req.user.person.org_id);
+    for (const o of req.user.orgAdminOf) ok.add(o.id);
+    res.json({ orgs: all.filter((o) => ok.has(o.id)) });
+  });
 
   function validateGoal(item, body) {
     if (body.value == null || body.value === '') return null;
@@ -95,7 +120,7 @@ module.exports = (ctx) => {
 
   r.put('/people/:id/goals/:key', requireUser, (req, res) => {
     const p = getPerson(toId(req.params.id));
-    if (!canViewPerson(req.user, p)) throw forbidden();
+    if (!realm.canEditPerson(db, req.user, p)) throw forbidden();
     const item = itemByKey(req.params.key);
     const g = validateGoal(item, req.body);
     if (!g) db.prepare('DELETE FROM person_goals WHERE person_id=? AND item_key=?').run(p.id, item.key);
@@ -107,7 +132,7 @@ module.exports = (ctx) => {
   // ---- Churches the caller can manage -----------------------------------
   const orgView = (o, withSecrets) => {
     const acct = billing.getAccount(db, 'org', o.id);
-    return { id: o.id, name: o.name, people: billing.seatUsage(db, o.id), join_code: withSecrets ? o.join_code : undefined, instructor_code: withSecrets ? o.instructor_code : undefined, logo_url: logoUrl(o.id), archived_at: o.archived_at || null,
+    return { id: o.id, name: o.name, people: billing.seatUsage(db, o.id), join_code: withSecrets ? o.join_code : undefined, logo_url: logoUrl(o.id), archived_at: o.archived_at || null,
       billing: { plan: acct.plan, plan_label: billing.PLANS[acct.plan]?.label || acct.plan, status: acct.status, seat_limit: acct.seat_limit ?? billing.PLANS[acct.plan]?.seatLimit ?? null,
         has_billing_account: !!acct.provider_customer_id, renews: acct.current_period_end || null } };
   };
@@ -122,7 +147,11 @@ module.exports = (ctx) => {
     const id = toId(req.params.id); const o = getOrg(id); mustOrgAdmin(req, id);
     const admins = db.prepare('SELECT u.id,u.name,u.email FROM org_admins a JOIN users u ON u.id=a.user_id WHERE a.org_id=? ORDER BY u.name').all(id);
     const roster = db.prepare('SELECT id,name,email,cwp_exp,user_id IS NOT NULL AS has_account, claim_code FROM people WHERE org_id=? AND active=1 ORDER BY name').all(id);
-    res.json({ org: orgView(o, true), admins, roster: roster.map((p) => ({ ...p, cwp_status: permitInfo(db, p.cwp_exp), has_account: !!p.has_account, claim_code: p.has_account ? undefined : p.claim_code })) });
+    const ids = realm.orgSessionIds(db, id);
+    const sessions = ids.length ? db.prepare(`SELECT s.id,s.name,s.starts_on,s.ends_on,s.archived_at IS NOT NULL AS archived,COALESCE(u.business_name,u.name,'Program') AS instructor,
+      (SELECT COUNT(*) FROM session_orgs x WHERE x.session_id=s.id) AS churches
+      FROM training_sessions s LEFT JOIN users u ON u.id=s.owner_user_id WHERE s.id IN (${ids.map(() => '?').join(',')}) ORDER BY COALESCE(s.starts_on,s.created_at) DESC`).all(...ids).map((x) => ({ ...x, archived: !!x.archived })) : [];
+    res.json({ org: orgView(o, true), admins, sessions, roster: roster.map((p) => ({ ...p, cwp_status: permitInfo(db, p.cwp_exp), has_account: !!p.has_account, claim_code: p.has_account ? undefined : p.claim_code })) });
   });
 
   r.patch('/orgs/:id', requireUser, (req, res) => {
@@ -165,14 +194,6 @@ module.exports = (ctx) => {
     return o && o.logo_updated ? `/api/orgs/${orgId}/logo?v=${o.logo_updated}` : null;
   }
 
-  r.post('/orgs/:id/rotate-instructor-code', requireUser, (req, res) => {
-    const id = toId(req.params.id); getOrg(id); mustOrgAdmin(req, id);
-    const code = 'I' + randomCode(6);
-    db.prepare('UPDATE orgs SET instructor_code=? WHERE id=?').run(code, id);
-    audit(db, req.user, 'org.rotate_instructor_code', id);
-    res.json({ instructor_code: code });
-  });
-
   r.post('/orgs/:id/rotate-code', requireUser, (req, res) => {
     const id = toId(req.params.id); getOrg(id); mustOrgAdmin(req, id);
     const code = randomCode(6);
@@ -197,6 +218,16 @@ module.exports = (ctx) => {
     const email = str(req.body.email, 200).toLowerCase() || null; if (email && !EMAIL_RE.test(email)) throw bad('Invalid email');
     const rawCwp = str(req.body.cwp_exp, 20); const cwp = rawCwp ? normDate(rawCwp) : null; if (rawCwp && !cwp) throw bad('Date must look like 2029-07-15 or 7/15/2029');
     const gate = billing.canAddPeople(db, id); if (!gate.ok) throw new (require('../http').ApiError)(402, gate.reason);
+    if (email) {
+      const existing = db.prepare('SELECT p.* FROM people p LEFT JOIN users u ON u.id=p.user_id WHERE lower(u.email)=? OR lower(p.email)=? ORDER BY p.user_id IS NULL LIMIT 1').get(email, email);
+      if (existing && existing.org_id === id) throw bad(`${existing.name} is already on your roster`);
+      if (existing && existing.org_id != null) throw bad(`${existing.name} is on another organization’s roster. They can leave it from their profile, or that organization can remove them.`);
+      if (existing) {
+        db.prepare('UPDATE people SET org_id=?, cwp_exp=COALESCE(?,cwp_exp) WHERE id=?').run(id, cwp, existing.id);
+        audit(db, req.user, 'org.add_existing', `${id}:${existing.id}`);
+        return res.status(201).json({ id: existing.id, linked: true, name: existing.name });
+      }
+    }
     const code = randomCode(8);
     const ins = db.prepare('INSERT INTO people (org_id,name,email,cwp_exp,claim_code) VALUES (?,?,?,?,?)').run(id, name, email, cwp, code);
     res.status(201).json({ id: Number(ins.lastInsertRowid), claim_code: code });
@@ -226,7 +257,7 @@ module.exports = (ctx) => {
     const id = toId(req.params.id); getOrg(id); mustOrgAdmin(req, id);
     const uid = toId(req.params.uid);
     const n = db.prepare('SELECT COUNT(*) c FROM org_admins WHERE org_id=?').get(id).c;
-    if (n <= 1 && !req.user.is_admin) throw bad('A church needs at least one admin');
+    if (n <= 1 && !req.user.is_admin) throw bad('An organization needs at least one admin');
     db.prepare('DELETE FROM org_admins WHERE org_id=? AND user_id=?').run(id, uid);
     audit(db, req.user, 'org.remove_admin', `${uid} from ${id}`);
     res.json({ ok: true });

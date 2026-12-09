@@ -18,7 +18,7 @@ test('a leader signs up, which creates their church with them as its leader and 
   assert.equal(u.roles.admin, false);
   const org = (await lead.get('/api/orgs/' + u.roles.orgAdminOf[0].id)).json.org;
   assert.match(org.join_code, /^[A-Z0-9]{6}$/);
-  assert.match(org.instructor_code, /^I[A-Z0-9]{6}$/);
+  assert.deepEqual(u.sessions, [], 'in no session until an instructor adds the church');
 });
 
 test('a leader cannot take over a church that already exists, and must name one', async () => {
@@ -30,24 +30,23 @@ test('a leader cannot take over a church that already exists, and must name one'
   assert.equal(s.db.prepare("SELECT COUNT(*) c FROM users WHERE email IN ('x1@example.com','x2@example.com')").get().c, 0, 'no half-made accounts');
 });
 
-test('an instructor needs a real instructor code; the members join code does not work', async () => {
-  const org = s.db.prepare("SELECT * FROM orgs WHERE name='Cornerstone Safety Team'").get();
-  const c = client(s.base);
-  const bad = await c.post('/api/auth/signup', { name: 'I', email: 'i1@example.com', password: 'password-123', role: 'instructor', instructor_code: org.join_code });
-  assert.equal(bad.status, 400);
-  const ins = await signup(s.base, 'Ivan Instructor', 'ivan@example.com', { role: 'instructor', instructor_code: org.instructor_code.toLowerCase() });
+test('an instructor signs up with their business name and can run sessions, but sees nothing until they make one', async () => {
+  const ins = await signup(s.base, 'Ivan Instructor', 'ivan@example.com', { role: 'instructor', business_name: 'Ivan Range Safety' });
   const u = await me(ins);
-  assert.equal(u.roles.scorer, true);
+  assert.equal(u.roles.instructor, true);
+  assert.equal(u.business_name, 'Ivan Range Safety');
   assert.equal(u.roles.admin, false);
   assert.equal(u.roles.participant, false);
-  assert.equal((await ins.get('/api/admin/items')).status, 200, 'can open Range Entry data');
-  assert.equal((await ins.get('/api/admin/users')).status, 403, 'but not the rest of Admin');
+  assert.equal((await ins.get('/api/admin/users')).status, 403, 'not the rest of Admin');
+  assert.equal((await ins.get('/api/churches')).json.orgs.length, 0, 'no churches until they add some');
+  assert.equal((await ins.post('/api/sessions', { name: 'Spring 2027' })).status, 201);
+  assert.equal((await me(ins)).roles.scorer, true, 'running a session opens Range Entry');
 });
 
 test('a plain sign-up is still a shooter; role fields are ignored unless the role is chosen', async () => {
-  const c = await signup(s.base, 'Sam Shooter', 'sam@example.com', { org_name: 'Sneaky Church', instructor_code: 'IXXXXXX' });
+  const c = await signup(s.base, 'Sam Shooter', 'sam@example.com', { org_name: 'Sneaky Church', business_name: 'Sneaky Biz' });
   const u = await me(c);
-  assert.equal(u.roles.scorer, false); assert.equal(u.roles.orgAdminOf.length, 0);
+  assert.equal(u.roles.scorer, false); assert.equal(u.roles.instructor, false); assert.equal(u.roles.orgAdminOf.length, 0);
   assert.equal(s.db.prepare("SELECT 1 FROM orgs WHERE name='Sneaky Church'").get(), undefined);
 });
 
@@ -58,28 +57,7 @@ test('a signed-in shooter can later start a church or become an instructor from 
   const u = await me(c);
   assert.equal(u.roles.orgAdminOf[0].name, 'Larry Team');
   assert.equal(u.person.org.name, 'Larry Team', 'joins it if they had no church');
-  const code = s.db.prepare("SELECT instructor_code FROM orgs WHERE name='Larry Team'").get().instructor_code;
   const other = await signup(s.base, 'Olive', 'olive@example.com');
-  assert.equal((await other.post('/api/auth/instructor', { code: 'NOPE' })).status, 400);
-  assert.equal((await other.post('/api/auth/instructor', { code })).status, 200);
-  assert.equal((await me(other)).roles.scorer, true);
-});
-
-test('only the church leader sees and renews the instructor code', async () => {
-  const lead = await signup(s.base, 'Rita', 'rita@example.com', { role: 'leader', org_name: 'Rita Range' });
-  const orgId = (await me(lead)).roles.orgAdminOf[0].id;
-  const before = (await lead.get('/api/orgs/' + orgId)).json.org.instructor_code;
-  const outsider = await signup(s.base, 'Out', 'out@example.com');
-  assert.equal((await outsider.post(`/api/orgs/${orgId}/rotate-instructor-code`)).status, 403);
-  const r = await lead.post(`/api/orgs/${orgId}/rotate-instructor-code`);
-  assert.equal(r.status, 200); assert.notEqual(r.json.instructor_code, before);
-  const c = client(s.base);
-  assert.equal((await c.post('/api/auth/signup', { name: 'Late', email: 'late@example.com', password: 'password-123', role: 'instructor', instructor_code: before })).status, 400, 'old code stops working');
-});
-
-test('churches made other ways (admin, roster import) get an instructor code too', async () => {
-  const id = (await admin.post('/api/admin/orgs', { name: 'Admin Made' })).json.id;
-  assert.ok(s.db.prepare('SELECT instructor_code FROM orgs WHERE id=?').get(id).instructor_code);
-  s.db.prepare("INSERT INTO orgs (name,join_code) VALUES ('Raw Insert','RAW001')").run();
-  assert.match(s.db.prepare("SELECT instructor_code FROM orgs WHERE name='Raw Insert'").get().instructor_code, /^I[0-9A-F]{6}$/);
+  assert.equal((await other.post('/api/auth/instructor', { business_name: 'Olive Training' })).status, 200);
+  assert.equal((await me(other)).roles.instructor, true);
 });

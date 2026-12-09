@@ -91,14 +91,14 @@ test('board sorts by a course, best first, blanks last, and exports CSV', async 
   const oid = (await other.get('/api/auth/me')).json.user.person.id;
   await signup(s.base, 'No Scores', 'none@example.com');
   await scoreRun(s, admin, { person_id: oid, item_key: 'a2', raw_time: 30 });
-  const asc = (await admin.get('/api/board?sort=a2&dir=asc')).json.rows.map((r) => r.name);
+  const asc = (await admin.get('/api/board?sort=a2&dir=asc&session=all')).json.rows.map((r) => r.name);
   assert.deepEqual(asc.slice(0, 2), ['Quick Draw', 'Pat Shooter']);
   assert.equal(asc[asc.length - 1], 'No Scores');
-  const desc = (await admin.get('/api/board?sort=a2&dir=desc')).json.rows.map((r) => r.name);
+  const desc = (await admin.get('/api/board?sort=a2&dir=desc&session=all')).json.rows.map((r) => r.name);
   assert.equal(desc[0], 'Pat Shooter');
   assert.equal(desc[desc.length - 1], 'No Scores', 'blanks stay last when descending');
   const csv = await admin.get('/api/board.csv');
-  assert.match(csv.text, /^Name,Church,CWP exp,Range Orientation/);
+  assert.match(csv.text, /^Name,Organization,CWP exp,Range Orientation/);
   assert.match(csv.text, /Quick Draw,Independent,,.*30/);
 });
 

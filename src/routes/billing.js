@@ -59,7 +59,7 @@ function routes(ctx) {
   const { db, stripe } = ctx;
   const r = express.Router();
   const base = (req) => `${req.protocol}://${req.get('host')}`;
-  const mustLead = (req, id) => { if (!isOrgAdmin(req.user, id)) throw forbidden('You are not an admin of this church'); };
+  const mustLead = (req, id) => { if (!isOrgAdmin(req.user, id)) throw forbidden('You are not an admin of this organization'); };
 
   r.get('/billing/config', (_req, res) => res.json({ enabled: stripe.enabled, test_mode: stripe.enabled && !stripe.live, tiers: stripe.tiers }));
 
@@ -67,7 +67,7 @@ function routes(ctx) {
     try {
       const id = toId(req.params.id); mustLead(req, id);
       if (!stripe.enabled) throw bad('Billing is not switched on yet. Everything is free for now.');
-      const org = db.prepare('SELECT * FROM orgs WHERE id=?').get(id); if (!org) throw notFound('Church not found');
+      const org = db.prepare('SELECT * FROM orgs WHERE id=?').get(id); if (!org) throw notFound('Organization not found');
       const tier = str(req.body.tier, 20); if (!stripe.tiers.includes(tier)) throw bad('Pick a plan');
       const acct = billing.getAccount(db, 'org', id);
       const s = await stripe.checkout({ orgId: id, tier, customerId: acct.provider_customer_id, email: req.user.email,
@@ -82,7 +82,7 @@ function routes(ctx) {
       const id = toId(req.params.id); mustLead(req, id);
       if (!stripe.enabled) throw bad('Billing is not switched on yet');
       const acct = billing.getAccount(db, 'org', id);
-      if (!acct.provider_customer_id) throw bad('This church has no billing account yet. Choose a plan first.');
+      if (!acct.provider_customer_id) throw bad('This organization has no billing account yet. Choose a plan first.');
       const s = await stripe.portal({ customerId: acct.provider_customer_id, returnUrl: `${base(req)}/#/church/${id}/settings` });
       res.json({ url: s.url });
     } catch (e) { next(e); }

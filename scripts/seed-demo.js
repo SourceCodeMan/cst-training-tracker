@@ -32,8 +32,21 @@ function seedDemo(db) {
   const uShooter = user('shooter@example.test', 'Alex Morgan', false);
   db.prepare('UPDATE people SET user_id=? WHERE name=?').run(uShooter, 'Alex Morgan');
   user('admin@example.test', 'Program Admin', true);
-  db.prepare("INSERT OR REPLACE INTO settings (key,value) VALUES ('board_visibility','members')").run();
-  return { orgs };
+  // An instructor (a local police officer's training business) runs this year's session for three of the churches.
+  // Eastgate Worship trains with someone else, so the others never see it.
+  const uInstr = user('instructor@example.test', 'Dan Reyes', false);
+  db.prepare("UPDATE users SET is_instructor=1, business_name='Reyes Range Safety' WHERE id=?").run(uInstr);
+  const year = new Date().getFullYear();
+  const s1 = Number(db.prepare('INSERT INTO training_sessions (name,owner_user_id,code,starts_on,ends_on) VALUES (?,?,?,?,?)').run(`${year} session`, uInstr, 'S' + randomCode(6), `${year}-01-01`, `${year}-12-31`).lastInsertRowid);
+  const s2 = Number(db.prepare('INSERT INTO training_sessions (name,owner_user_id,code,starts_on,ends_on) VALUES (?,?,?,?,?)').run(`Eastgate ${year}`, null, 'S' + randomCode(6), `${year}-01-01`, `${year}-12-31`).lastInsertRowid);
+  for (const o of orgs.slice(0, 3)) db.prepare('INSERT INTO session_orgs (session_id,org_id) VALUES (?,?)').run(s1, o);
+  db.prepare('INSERT INTO session_orgs (session_id,org_id) VALUES (?,?)').run(s2, orgs[3]);
+  db.prepare('INSERT INTO session_people (session_id,person_id) SELECT ?,id FROM people WHERE org_id IS NULL').run(s1);
+  db.prepare(`UPDATE results SET session_id=CASE WHEN (SELECT org_id FROM people WHERE id=results.person_id)=? THEN ? ELSE ? END`).run(orgs[3], s2, s1);
+  const uRo = user('ro@example.test', 'Robin Officer', false);
+  db.prepare("INSERT INTO session_staff (session_id,user_id,role) VALUES (?,?,'officer')").run(s1, uRo);
+  db.prepare("INSERT INTO classes (session_id,title,weekday,start_time,end_time,created_by) VALUES (?,?,?,?,?,?)").run(s1, 'Tuesday night class', 2, '18:00', '20:00', uInstr);
+  return { orgs, sessions: [s1, s2] };
 }
 module.exports = { seedDemo };
 
@@ -43,5 +56,5 @@ if (require.main === module) {
   const db = openDb(path.join(dir, 'cst.db'));
   if (db.prepare('SELECT COUNT(*) n FROM users').get().n) { console.log('Demo data is already loaded in', dir); process.exit(0); }
   seedDemo(db);
-  console.log('Demo data loaded. Logins (password "demo-password"): admin@example.test, church@example.test, shooter@example.test');
+  console.log('Demo data loaded. Logins (password "demo-password"): admin@example.test, instructor@example.test, church@example.test, shooter@example.test, ro@example.test');
 }

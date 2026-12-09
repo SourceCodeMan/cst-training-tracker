@@ -23,15 +23,17 @@ const signUp = async (page, name, email, code = '') => {
 };
 
 journey(test, 'Range officer runs a range day', 'Volunteer range officer (not an admin) with a tablet at the line', async ({ step }) => {
-  const admin = await tabletPage(e2e);
-  await signIn(admin, e2e, 'admin@example.test');
+  const inst = await tabletPage(e2e);
+  await signIn(inst, e2e, 'instructor@example.test');
   const ro = await tabletPage(e2e);
   await signUp(ro, 'Robin Officer', 'robin@example.test');
 
-  await admin.goto2('admin/users');
-  await admin.getByLabel('Robin Officer is a range officer').check();
-  await admin.getByText('Saved').waitFor();
-  await step(admin, 'Program admin makes Robin a range officer (Admin > Users & roles).');
+  await inst.getByRole('link', { name: 'Open' }).first().tap();
+  await inst.getByLabel('Staff email').fill('robin@example.test');
+  await inst.getByLabel('Role').selectOption('officer');
+  await inst.getByRole('button', { name: 'Add', exact: true }).tap();
+  await inst.getByRole('cell', { name: 'robin@example.test' }).waitFor();
+  await step(inst, 'The instructor adds Robin as a range officer on their session (Sessions > the session > Staff).');
 
   await ro.reload();
   await ro.getByRole('link', { name: 'Range Entry' }).waitFor();
@@ -40,7 +42,7 @@ journey(test, 'Range officer runs a range day', 'Volunteer range officer (not an
   await ro.getByRole('heading', { name: 'Log a run' }).waitFor();
   await step(ro, 'Robin sees Range Entry but not Admin.');
 
-  for (const [who, course, raw, procs] of [['Casey', 'A2', '47.10', 1], ['Dana', 'A2+1', '58.30', 0]]) {
+  for (const [who, course, raw, procs] of [['Casey', 'A2', '47.10', 1], ['Gray', 'A2+1', '58.30', 0]]) {
     await ro.getByLabel('Find shooter').fill(who.toLowerCase());
     await ro.locator('.picklist button').first().tap();
     await ro.getByRole('button', { name: course, exact: true }).tap();
@@ -52,12 +54,12 @@ journey(test, 'Range officer runs a range day', 'Volunteer range officer (not an
   }
   await step(ro, 'Both runs are in the session log, newest first.');
 
-  const row = ro.locator('tbody tr', { hasText: 'Dana Whitfield' }).first();
+  const row = ro.locator('tbody tr', { hasText: 'Gray Sullivan' }).first();
   await row.getByRole('button', { name: 'Edit' }).tap();
   await ro.getByLabel('Raw time', { exact: true }).fill('57.30');
   await ro.getByRole('dialog').getByRole('button', { name: 'Save' }).tap();
-  await ro.locator('tbody tr', { hasText: 'Dana Whitfield' }).first().getByText('57.30').first().waitFor();
-  await step(ro, 'Robin fixes a typo in Dana’s time with Edit.');
+  await ro.locator('tbody tr', { hasText: 'Gray Sullivan' }).first().getByText('57.30').first().waitFor();
+  await step(ro, 'Robin fixes a typo in Gray’s time with Edit.');
 });
 
 journey(test, 'Participant forgets their password', 'Participant who cannot sign in, and the admin who helps', async ({ step }) => {
@@ -93,27 +95,30 @@ journey(test, 'Participant joins their church after signing up', 'New participan
   const code = (await admin.get('/api/orgs')).json.orgs.find((o) => o.name === 'Grace Fellowship').join_code;
   const p = await tabletPage(e2e, TABLET_PORTRAIT);
   await signUp(p, 'Jamie Joiner', 'jamie@example.test');
-  await p.getByText('Not on a church roster yet.').waitFor();
-  await step(p, 'My Scores asks Jamie for a church join code.');
+  await p.getByText('not in one yet').waitFor();
+  await step(p, 'My Scores shows Jamie has no church and no session yet, and how to join.');
+  await p.getByText('Have a church join code?').tap();
   await p.getByRole('main').getByLabel('Church join code').fill(code);
-  await p.getByRole('main').getByRole('button', { name: 'Join' }).tap();
-  await p.getByText('Grace Fellowship', { exact: false }).first().waitFor();
-  await p.getByText('Not on a church roster yet.').waitFor({ state: 'detached' });
-  await step(p, 'Jamie is now on the Grace Fellowship roster.');
+  await p.getByRole('main').getByRole('button', { name: 'Join', exact: true }).tap();
+  await p.locator('.where', { hasText: 'Grace Fellowship' }).waitFor();
+  await p.locator('.where', { hasText: 'Sessions:' }).getByText(/session/).waitFor();
+  await step(p, 'Jamie is on the Grace Fellowship roster, and in the session Grace Fellowship takes part in.');
 });
 
-journey(test, 'Participant reviews last season', 'Returning participant comparing seasons', async ({ step }) => {
+journey(test, 'Participant reviews a past session', 'Returning participant comparing sessions', async ({ step }) => {
   const last = new Date().getUTCFullYear() - 1;
-  const alex = e2e.db.prepare("SELECT id FROM people WHERE name='Alex Morgan'").get().id;
-  e2e.db.prepare("INSERT INTO results (person_id,item_key,value,source,recorded_at) VALUES (?,?,?,?,?)").run(alex, 'a2', 52.5, 'manual', `${last}-05-10 12:00:00`);
+  const alex = e2e.db.prepare("SELECT id,org_id FROM people WHERE name='Alex Morgan'").get();
+  const old = Number(e2e.db.prepare("INSERT INTO training_sessions (name,code,starts_on,ends_on) VALUES (?,?,?,?)").run(`${last} session`, 'SOLD001', `${last}-01-01`, `${last}-12-31`).lastInsertRowid);
+  e2e.db.prepare('INSERT INTO session_orgs (session_id,org_id) VALUES (?,?)').run(old, alex.org_id);
+  e2e.db.prepare("INSERT INTO results (person_id,item_key,value,source,recorded_at,session_id) VALUES (?,?,?,?,?,?)").run(alex.id, 'a2', 52.5, 'manual', `${last}-05-10 12:00:00`, old);
   const p = await tabletPage(e2e);
   await signIn(p, e2e, 'shooter@example.test');
   await p.getByRole('heading', { name: /Training progress/ }).waitFor();
-  await step(p, 'Alex sees this season by default.');
-  await p.getByLabel('Season').selectOption(String(last));
-  await p.getByRole('heading', { name: `Training progress · ${last}` }).waitFor();
+  await step(p, 'Alex sees all of their sessions together by default.');
+  await p.getByLabel('Session').selectOption({ label: `${last} session` });
+  await p.getByRole('heading', { name: `Training progress · ${last} session` }).waitFor();
   assert.match(await p.locator('.card', { has: p.getByRole('heading', { name: 'A2', exact: true }) }).innerText(), /52\.50/);
-  await step(p, `Switching to ${last} shows last season’s A2 of 52.50.`);
+  await step(p, `Picking the ${last} session shows its A2 of 52.50.`);
 });
 
 journey(test, 'Range tablet keeps working with no signal', 'Range officer when the indoor range Wi-Fi drops completely', async ({ step }) => {
@@ -165,28 +170,19 @@ journey(test, 'Leader checks who needs to renew their permit', 'Church leader be
   await step(page, 'The roster shows the same warnings.');
 });
 
-journey(test, 'TV at the range shows the public board', 'Anyone walking past the range’s TV', async ({ step }) => {
-  const admin = await tabletPage(e2e);
-  await signIn(admin, e2e, 'admin@example.test');
-  await admin.goto2('admin/settings');
-  await admin.getByRole('radio', { name: /Public/ }).check();
-  await admin.getByRole('button', { name: 'Save settings' }).tap();
-  await admin.getByText('Settings saved').waitFor();
-  await step(admin, 'Admin makes the team board public.');
-
-  const tvContext = await e2e.browser.newContext({ viewport: { width: 1920, height: 1080 } });
+journey(test, 'TV at the range shows the session board', 'Anyone walking past the range’s TV', async ({ step }) => {
+  const tvContext = await e2e.browser.newContext({ viewport: { width: 1920, height: 1080 }, hasTouch: true });
   const tv = await tvContext.newPage();
-  await tv.goto(e2e.base + '/#/kiosk');
+  tv.goto2 = (r) => tv.goto(e2e.base + '/#/' + r);
+  await signIn(tv, e2e, 'instructor@example.test');
+  await tv.goto2('board');
+  await tv.getByRole('link', { name: 'TV mode' }).click();
   await tv.locator('table.board').waitFor();
   assert.equal(await tv.locator('.topbar').isVisible(), false);
   assert.equal(await tv.locator('table.board td.name').filter({ hasText: /\S/ }).count() > 5, true);
   assert.equal(await tv.locator('table.board th', { hasText: 'SC CWP' }).count(), 0, 'no permit dates on a public screen');
   await step(tv, 'The TV shows the board full screen, no menus, no permit dates, refreshing every minute.');
   await tvContext.close();
-  await admin.goto2('admin/settings');
-  await admin.getByRole('radio', { name: /Private/ }).check();
-  await admin.getByRole('button', { name: 'Save settings' }).tap();
-  await admin.getByText('Settings saved').waitFor();
 });
 
 journey(test, 'Participant deletes their account', 'Participant leaving the program', async ({ step }) => {

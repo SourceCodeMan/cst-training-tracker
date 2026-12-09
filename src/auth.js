@@ -52,12 +52,12 @@ function sessionMiddleware(db) {
     const token = parseCookies(req.headers.cookie)[COOKIE];
     req.sessionToken = token || null;
     if (token) {
-      const row = db.prepare(`SELECT u.id,u.email,u.name,u.is_admin,u.is_scorer,s.expires_at FROM sessions s
+      const row = db.prepare(`SELECT u.id,u.email,u.name,u.is_admin,u.is_scorer,u.is_instructor,u.business_name,s.expires_at FROM sessions s
         JOIN users u ON u.id=s.user_id WHERE s.token_hash=?`).get(sha(token));
       if (row && row.expires_at > new Date().toISOString()) {
         const orgs = db.prepare('SELECT o.id,o.name FROM org_admins a JOIN orgs o ON o.id=a.org_id WHERE a.user_id=? ORDER BY o.name').all(row.id);
         const person = db.prepare('SELECT * FROM people WHERE user_id=?').get(row.id) || null;
-        req.user = { id: row.id, email: row.email, name: row.name, is_admin: !!row.is_admin, is_scorer: !!row.is_scorer, orgAdminOf: orgs, person };
+        req.user = { id: row.id, email: row.email, name: row.name, is_admin: !!row.is_admin, is_scorer: !!row.is_scorer, is_instructor: !!row.is_instructor, business_name: row.business_name, orgAdminOf: orgs, person };
       }
     }
     next();
@@ -73,7 +73,10 @@ const requireAdmin = (req, res, next) => {
 /** Range officers record scores at the range; admins can too. */
 const requireScorer = (req, res, next) => {
   if (!req.user) return res.status(401).json({ error: 'Please sign in' });
-  return req.user.is_admin || req.user.is_scorer ? next() : res.status(403).json({ error: 'Range officers only' });
+  if (req.user.is_admin) return next();
+  const db = req.app.locals.ctx.db;
+  const staff = require('./realm').staffSessionIds(db, req.user).length > 0;
+  return staff ? next() : res.status(403).json({ error: 'Only instructors and range officers of a session can do this' });
 };
 const purgeExpired = (db) => {
   const now = new Date().toISOString();
@@ -82,7 +85,6 @@ const purgeExpired = (db) => {
 };
 
 const isOrgAdmin = (user, orgId) => !!user && (user.is_admin || user.orgAdminOf.some((o) => o.id === Number(orgId)));
-const canViewPerson = (user, person) => !!user && (user.is_admin || person.user_id === user.id || (person.org_id != null && isOrgAdmin(user, person.org_id)));
 
 /** Tiny in-memory limiter (per process). Good enough for v1; swap for a shared store when scaled out. */
 function rateLimiter({ max, windowMs }) {
@@ -102,4 +104,4 @@ function rateLimiter({ max, windowMs }) {
   };
 }
 
-module.exports = { requireScorer, purgeExpired, sha, hashPassword, verifyPassword, createSession, destroySession, sessionMiddleware, setCookie, clearCookie, requireUser, requireAdmin, isOrgAdmin, canViewPerson, rateLimiter, COOKIE };
+module.exports = { requireScorer, purgeExpired, sha, hashPassword, verifyPassword, createSession, destroySession, sessionMiddleware, setCookie, clearCookie, requireUser, requireAdmin, isOrgAdmin, rateLimiter, COOKIE };

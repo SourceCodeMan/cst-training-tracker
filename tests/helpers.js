@@ -45,19 +45,23 @@ async function loginAdmin(base) {
   return c;
 }
 
-/** Runs can only be recorded for someone signed up for today's class. This signs the person up for an
- *  all-day class today at their church (or at a "Test Range" church for Independent shooters). */
+/** Runs can only be recorded for someone signed up for today's class, in a session they are in. This puts the
+ *  person in a "Test session" (through their church, or on their own) and signs them up for its all-day class today. */
+function testSession(db) {
+  const t = db.prepare("SELECT id FROM training_sessions WHERE name='Test session'").get();
+  return t ? t.id : Number(db.prepare("INSERT INTO training_sessions (name,code) VALUES ('Test session','STEST01')").run().lastInsertRowid);
+}
 function signUpToday(s, personId) {
   const db = s.db;
   const p = db.prepare('SELECT org_id FROM people WHERE id=?').get(personId); if (!p) return null;
-  let orgId = p.org_id;
-  if (!orgId) {
-    const t = db.prepare("SELECT id FROM orgs WHERE name='Test Range'").get();
-    orgId = t ? t.id : Number(db.prepare("INSERT INTO orgs (name,join_code) VALUES ('Test Range','TSTRNG')").run().lastInsertRowid);
-  }
+  // Use the newest session they are already in; otherwise put them in a "Test session".
+  const theirs = require('../src/realm').personSessionIds(db, personId);
+  const sid = theirs.length ? db.prepare(`SELECT id FROM training_sessions WHERE id IN (${theirs.join(',')}) ORDER BY id DESC`).get().id : testSession(db);
+  if (theirs.length) { /* already in it */ } else if (p.org_id) db.prepare('INSERT OR IGNORE INTO session_orgs (session_id,org_id) VALUES (?,?)').run(sid, p.org_id);
+  else db.prepare('INSERT OR IGNORE INTO session_people (session_id,person_id) VALUES (?,?)').run(sid, personId);
   const d = new Date(), ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const c = db.prepare("SELECT id FROM classes WHERE org_id=? AND on_date=? AND title='Test class'").get(orgId, ymd)
-    || { id: Number(db.prepare("INSERT INTO classes (org_id,title,on_date,start_time,end_time) VALUES (?,'Test class',?,'00:00','23:59')").run(orgId, ymd).lastInsertRowid) };
+  const c = db.prepare("SELECT id FROM classes WHERE session_id=? AND on_date=? AND title='Test class'").get(sid, ymd)
+    || { id: Number(db.prepare("INSERT INTO classes (session_id,title,on_date,start_time,end_time) VALUES (?,'Test class',?,'00:00','23:59')").run(sid, ymd).lastInsertRowid) };
   db.prepare('INSERT OR IGNORE INTO class_attendance (class_id,on_date,person_id) VALUES (?,?,?)').run(c.id, ymd, personId);
   return c.id;
 }
@@ -66,4 +70,4 @@ function scoreRun(s, c, body) {
   if (body && body.person_id) signUpToday(s, body.person_id);
   return c.post('/api/admin/results', body);
 }
-module.exports = { startServer, client, signup, loginAdmin, signUpToday, scoreRun };
+module.exports = { startServer, client, signup, loginAdmin, signUpToday, scoreRun, testSession };

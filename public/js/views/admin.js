@@ -75,7 +75,7 @@ async function users(area) {
       h('tbody', null, users.map((u) => {
         const sel = h('select', { 'aria-label': `Church for ${u.name}`, style: 'min-height:44px;width:12rem' }, orgs.map((o) => h('option', { value: o.id }, o.name)));
         return h('tr', null, h('td', null, u.name), h('td', { class: 'muted' }, u.email), h('td', null, u.admin_of || ''),
-          h('td', null, toggle(u, 'is_scorer', 'is a range officer')), h('td', null, toggle(u, 'is_admin', 'is a program admin')),
+          h('td', null, toggle(u, 'is_instructor', 'is an instructor')), h('td', null, toggle(u, 'is_admin', 'is a program admin')),
           h('td', { class: 'right nowrap' }, orgs.length > 0 && [sel, ' ', h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/users/${u.id}/org-admin`, { org_id: sel.value }); reload(); }) }, 'Make church admin'), ' ', h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/users/${u.id}/org-admin`, { org_id: sel.value, remove: true }); reload(); }) }, 'Remove'), ' '],
             h('button', { class: 'btn secondary small', 'aria-label': `Reset link for ${u.name}`, onclick: guard(() => resetLink(u)) }, 'Reset link'), ' ',
             h('button', { class: 'btn danger small', 'aria-label': `Delete account ${u.name}`, onclick: guard(async () => { if (await confirmDialog(`Delete ${u.name}\u2019s login? Their training records stay.`)) { await A.del('/admin/users/' + u.id); toast('Account deleted'); reload(); } }) }, 'Delete')));
@@ -123,17 +123,32 @@ async function importer(area) {
       !commit && h('button', { class: 'btn', onclick: run(true) }, `Import ${c.create + c.update} people`)));
   });
 
-  const resTxt = h('textarea', { placeholder: 'name,course,raw_time,procedurals,points_down\nJane Doe,A2,41.3,0,1', 'aria-label': 'Results CSV' }), resOut = h('div');
-  let pscData = null, mapping = {};
+  const resTxt = h('textarea', { placeholder: 'name,course,raw_time,procedurals,points_down\nJane Doe,A2,41.3,0,1', 'aria-label': 'Results CSV', oninput: () => { pscData = null; mapping = {}; timerPick = {}; } }), resOut = h('div');
+  let pscData = null, mapping = {}, timerPick = {};
+  const resFile = h('input', { type: 'file', accept: '.csv,.txt,text/csv,text/plain', 'aria-label': 'Choose results or timer file', onchange: guard(async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    resTxt.value = await f.text(); pscData = null; mapping = {}; timerPick = {}; await previewResults(false);
+  }) });
   const pscFile = h('input', { type: 'file', accept: '.psc,.zip', 'aria-label': 'Choose PractiScore .psc file', onchange: guard(async (e) => {
     const f = e.target.files[0]; if (!f) return;
     const buf = new Uint8Array(await f.arrayBuffer()); let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
     pscData = btoa(bin); mapping = {}; resTxt.value = ''; await previewResults(false);
   }) });
   async function previewResults(commit) {
-    const body = pscData ? { data: pscData, mapping, commit } : { csv: resTxt.value, commit };
+    const body = pscData ? { data: pscData, mapping, commit } : { csv: resTxt.value, mapping, ...timerPick, commit };
     const r = await A.post('/admin/import/results', body);
     clear(resOut);
+    resOut.append(h('p', { class: 'small' }, h('span', { class: 'badge' }, r.formatLabel || 'Results')));
+    if (r.timer) {
+      // A shot timer records times only: pick who shot these strings and which course they were.
+      const { people } = await A.get('/admin/people');
+      const who = h('select', { 'aria-label': 'Who shot these strings', style: 'min-height:44px', onchange: guard(async (e) => { timerPick.person_id = e.target.value || undefined; await previewResults(false); }) },
+        h('option', { value: '' }, 'Choose a person'), people.map((x) => h('option', { value: x.id, selected: String(x.id) === String(timerPick.person_id) }, x.name)));
+      const course = h('select', { 'aria-label': 'Which course', style: 'min-height:44px', onchange: guard(async (e) => { timerPick.item_key = e.target.value || undefined; await previewResults(false); }) },
+        h('option', { value: '' }, 'Choose a course'), r.items.map((i) => h('option', { value: i.key, selected: i.key === timerPick.item_key }, i.name)));
+      resOut.append(h('p', { class: 'muted small' }, `${r.timer.strings} string${r.timer.strings === 1 ? '' : 's'} found. Each one becomes a run; its time is the last shot. Timers don’t record who shot or which course, so pick them here.`),
+        h('div', { class: 'row' }, h('label', { class: 'field' }, h('span', null, 'Shooter'), who), h('label', { class: 'field' }, h('span', null, 'Course'), course)));
+    }
     if (r.stages) {
       resOut.append(h('h3', null, r.matchName), h('p', { class: 'muted small' }, 'Match each PractiScore stage to a course. Stages set to “Ignore” are skipped.'),
         h('div', { class: 'card', style: 'padding:0' }, h('table', { class: 'plain' }, h('tbody', null, r.stages.map((s) => h('tr', null, h('td', null, s.name),
@@ -161,9 +176,15 @@ async function importer(area) {
       h('div', { class: 'row', style: 'margin-top:.6rem' }, h('button', { class: 'btn secondary', onclick: run(false) }, 'Preview')), rosterOut),
     h('div', { class: 'card', style: 'margin-top:1rem' }, h('h2', { style: 'margin-top:0' }, '2. Results from PractiScore or CSV'),
       h('p', { class: 'muted' }, 'In PractiScore, export the match as a .psc file and upload it here. Stage times are summed and procedurals counted; the final score uses your Settings. People are matched to the roster by email, then name. Importing the same file twice never duplicates.'),
-      h('label', { class: 'field' }, h('span', null, 'PractiScore match file (.psc)'), pscFile), h('p', { class: 'muted small' }, '— or paste / upload a results CSV (columns: name, course, raw_time, procedurals, points_down) —'), file(resTxt), resTxt,
+      h('label', { class: 'field' }, h('span', null, 'PractiScore match file (.psc)'), pscFile),
+      h('p', { class: 'muted small' }, '— or upload / paste one of these; the kind of file is recognised automatically —'),
+      h('ul', { class: 'small', style: 'margin:.2rem 0 .6rem' },
+        h('li', null, 'PractiScore results export (.txt, the file PractiScore makes for USPSA.org)'),
+        h('li', null, 'Shot-timer exports: Simple Shot Timer, or any timer app’s CSV with a time column. You pick the shooter and course.'),
+        h('li', null, 'Our results CSV (columns: name, course, raw_time, procedurals, points_down)')),
+      h('label', { class: 'field' }, h('span', null, 'Results or timer file'), resFile), resTxt,
       h('div', { class: 'notice', style: 'margin-top:.6rem' }, h('a', { class: 'btn secondary small', href: '/results-template.csv', download: 'results-template.csv' }, 'Download results template CSV')),
-      h('div', { class: 'row', style: 'margin-top:.6rem' }, h('button', { class: 'btn secondary', onclick: guard(() => { pscData = null; return previewResults(false); }) }, 'Preview CSV')), resOut),
+      h('div', { class: 'row', style: 'margin-top:.6rem' }, h('button', { class: 'btn secondary', onclick: guard(() => { pscData = null; return previewResults(false); }) }, 'Preview')), resOut),
     scanCard((csv) => { pscData = null; resTxt.value = csv; resTxt.scrollIntoView({ block: 'center' }); toast('Combined sheets copied into the results box. Press Preview CSV.'); }));
 }
 
@@ -244,11 +265,11 @@ async function settings(area) {
   let vis = s.board_visibility;
   const opts = [['private', 'Private', 'Participants see only their own scores; church admins see their church; admins see everyone.'], ['members', 'Signed-in members', 'Any signed-in participant can see the full team board (permit dates stay hidden).'], ['public', 'Public', 'Anyone with the link can see the team board without signing in.']];
   const radios = opts.map(([v, label, desc]) => h('label', { style: 'display:flex;gap:.7rem;align-items:flex-start;margin-bottom:.8rem;min-height:48px' }, h('input', { type: 'radio', name: 'vis', value: v, checked: vis === v, onchange: () => { vis = v; } }), h('span', null, h('strong', null, label), h('div', { class: 'muted small' }, desc))));
-  area.append(h('div', { class: 'card' }, h('h3', null, 'Who can see the full team board?'), radios,
+  area.append(h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Who sees which scores follows the training sessions: everyone sees the people in their own sessions.'),
     h('h3', { style: 'margin-top:1rem' }, 'Program name'), prog,
     h('h3', { style: 'margin-top:1rem' }, 'Scoring'), h('p', { class: 'muted' }, 'Final score = raw time + (seconds per procedural × procedurals) + (seconds per point down × points down). Changing this only affects new entries.'),
     h('div', { class: 'row' }, h('label', null, h('span', { class: 'small' }, 'Seconds per procedural '), proc), h('label', null, h('span', { class: 'small' }, 'Seconds per point down '), pd)),
-    h('div', { style: 'margin-top:1rem' }, h('button', { class: 'btn', onclick: guard(async () => { await A.put('/admin/settings', { board_visibility: vis, program_name: prog.value, procedural_seconds: proc.value, points_down_seconds: pd.value }); toast('Settings saved'); }) }, 'Save settings'))));
+    h('div', { style: 'margin-top:1rem' }, h('button', { class: 'btn', onclick: guard(async () => { await A.put('/admin/settings', { program_name: prog.value, procedural_seconds: proc.value, points_down_seconds: pd.value }); toast('Settings saved'); }) }, 'Save settings'))));
 }
 
 // ---------------------------------------------------------------- Billing
