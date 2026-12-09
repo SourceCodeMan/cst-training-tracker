@@ -191,6 +191,94 @@ const MIGRATIONS = [
   CREATE TRIGGER orgs_instructor_code AFTER INSERT ON orgs WHEN NEW.instructor_code IS NULL
   BEGIN UPDATE orgs SET instructor_code = 'I' || substr(hex(randomblob(4)), 1, 6) WHERE id = NEW.id; END;
   `,
+  // v8: instructors and sessions (Tom, Dec 2026).
+  //  - An instructor (often a business) runs sessions, e.g. "2027 session". Each session has a code that
+  //    churches (and independent shooters) use to enroll. Classes belong to a session; so does every score.
+  //  - Who sees what follows the sessions: see src/realm.js.
+  //  - Existing data moves into one session per year ("2026 session"), owned by the program (no owner),
+  //    with every church enrolled, so nothing disappears. Existing range officers help run those sessions.
+  //  - classes.org_id becomes optional, which needs a table rebuild (run with foreign keys off).
+  { fkOff: true, sql: `
+  ALTER TABLE users ADD COLUMN is_instructor INTEGER NOT NULL DEFAULT 0;
+  -- Room for a paid individual plan (personal range tracking, watch data). Not used yet: joining a session stays free.
+  ALTER TABLE users ADD COLUMN individual_plan TEXT;
+  ALTER TABLE users ADD COLUMN business_name TEXT;
+  CREATE TABLE training_sessions (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    code TEXT NOT NULL UNIQUE,
+    starts_on TEXT,
+    ends_on TEXT,
+    archived_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  -- Helpers who run a session with its owner. role: instructor (co-instructor) | officer (range officer).
+  CREATE TABLE session_staff (
+    session_id INTEGER NOT NULL REFERENCES training_sessions(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL DEFAULT 'officer' CHECK (role IN ('instructor','officer')),
+    PRIMARY KEY (session_id, user_id)
+  );
+  CREATE TABLE session_orgs (
+    session_id INTEGER NOT NULL REFERENCES training_sessions(id) ON DELETE CASCADE,
+    org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+    joined_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (session_id, org_id)
+  );
+  CREATE INDEX session_orgs_org ON session_orgs(org_id);
+  -- Shooters enrolled on their own (independents, or someone whose church isn't in the session).
+  CREATE TABLE session_people (
+    session_id INTEGER NOT NULL REFERENCES training_sessions(id) ON DELETE CASCADE,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    joined_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (session_id, person_id)
+  );
+  CREATE INDEX session_people_person ON session_people(person_id);
+  -- An instructor's delegate has the instructor's powers in all of that instructor's sessions.
+  CREATE TABLE instructor_delegates (
+    instructor_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (instructor_user_id, user_id)
+  );
+  ALTER TABLE results ADD COLUMN session_id INTEGER REFERENCES training_sessions(id) ON DELETE SET NULL;
+  CREATE INDEX results_session ON results(session_id);
+
+  -- One session per year that has data (and this year, if there is anything at all).
+  INSERT INTO training_sessions (name, code, starts_on, ends_on)
+    SELECT y || ' session', 'S' || substr(hex(randomblob(4)), 1, 6), y || '-01-01', y || '-12-31' FROM (
+      SELECT DISTINCT substr(recorded_at, 1, 4) AS y FROM results
+      UNION SELECT strftime('%Y', 'now') WHERE EXISTS (SELECT 1 FROM orgs) OR EXISTS (SELECT 1 FROM people)
+    ) ORDER BY y;
+  INSERT INTO session_orgs (session_id, org_id) SELECT s.id, o.id FROM training_sessions s, orgs o;
+  INSERT OR IGNORE INTO session_people (session_id, person_id)
+    SELECT DISTINCT s.id, r.person_id FROM results r JOIN people p ON p.id = r.person_id
+      JOIN training_sessions s ON s.starts_on = substr(r.recorded_at, 1, 4) || '-01-01' WHERE p.org_id IS NULL;
+  INSERT OR IGNORE INTO session_people (session_id, person_id)
+    SELECT s.id, p.id FROM people p, training_sessions s WHERE p.org_id IS NULL AND s.starts_on = strftime('%Y', 'now') || '-01-01';
+  UPDATE results SET session_id = (SELECT id FROM training_sessions s WHERE s.starts_on = substr(results.recorded_at, 1, 4) || '-01-01');
+  INSERT OR IGNORE INTO session_staff (session_id, user_id, role) SELECT s.id, u.id, 'officer' FROM users u, training_sessions s WHERE u.is_scorer = 1;
+
+  CREATE TABLE classes_new (
+    id INTEGER PRIMARY KEY,
+    session_id INTEGER REFERENCES training_sessions(id) ON DELETE CASCADE,
+    org_id INTEGER REFERENCES orgs(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    weekday INTEGER CHECK (weekday BETWEEN 0 AND 6),
+    on_date TEXT,
+    start_time TEXT NOT NULL,
+    end_time TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK ((weekday IS NULL) <> (on_date IS NULL))
+  );
+  INSERT INTO classes_new (id, session_id, org_id, title, weekday, on_date, start_time, end_time, active, created_by, created_at)
+    SELECT c.id, (SELECT id FROM training_sessions ORDER BY starts_on DESC LIMIT 1), c.org_id, c.title, c.weekday, c.on_date, c.start_time, c.end_time, c.active, c.created_by, c.created_at FROM classes c;
+  DROP TABLE classes;
+  ALTER TABLE classes_new RENAME TO classes;
+  CREATE INDEX classes_session ON classes(session_id);
+  ` },
 ];
 const RETENTION_YEARS = 5;
 
@@ -229,12 +317,17 @@ function migrate(db) {
   let v = row ? row.v : 0;
   if (!row) db.prepare('INSERT INTO schema_version (v) VALUES (0)').run();
   for (; v < MIGRATIONS.length; v++) {
+    const m = MIGRATIONS[v];
+    const sql = typeof m === 'string' ? m : m.sql;
+    // A table rebuild must run with foreign keys off (dropping the old table would otherwise cascade).
+    if (m.fkOff) db.exec('PRAGMA foreign_keys = OFF');
     db.exec('BEGIN');
     try {
-      db.exec(MIGRATIONS[v]);
+      db.exec(sql);
+      if (m.fkOff && db.prepare('PRAGMA foreign_key_check').all().length) throw new Error(`Migration ${v + 1} left broken references`);
       db.prepare('UPDATE schema_version SET v = ?').run(v + 1);
       db.exec('COMMIT');
-    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    } catch (e) { db.exec('ROLLBACK'); throw e; } finally { if (m.fkOff) db.exec('PRAGMA foreign_keys = ON'); }
   }
 }
 

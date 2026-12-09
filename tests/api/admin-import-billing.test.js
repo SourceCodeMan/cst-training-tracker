@@ -103,7 +103,7 @@ test('merge moves scores and goals from a duplicate into the keeper', async () =
   const dupe = (await admin.post('/api/admin/people', { name: 'Keeper (dup)', email: 'dup@example.com' })).json.id;
   await scoreRun(s, admin, { person_id: dupe, item_key: 'a2', raw_time: 44 });
   assert.equal((await admin.post(`/api/admin/people/${dupe}/merge`, { into: keep })).status, 200);
-  const board = (await admin.get('/api/board')).json.rows;
+  const board = (await admin.get('/api/board?session=all')).json.rows;
   assert.equal(board.find((r) => r.name === 'Keeper').cells.a2.best.value, 44);
   assert.ok(!board.some((r) => r.name === 'Keeper (dup)'));
   assert.equal((await admin.post(`/api/admin/people/${keep}/merge`, { into: keep })).status, 400);

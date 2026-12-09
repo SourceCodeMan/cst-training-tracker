@@ -5,6 +5,7 @@ const { bad, audit, scoringCfg, ApiError, randomCode } = require('../http');
 const { parsePsc, parseRosterCsv, parseResultsCsv, guessItemKey, matchPerson, normName, csvCell } = require('../practiscore');
 const { computeFinal } = require('../scoring');
 const { tx } = require('../db');
+const realm = require('../realm');
 const billing = require('../billing');
 const { MEDIA } = require('../sheetScan');
 
@@ -143,9 +144,19 @@ module.exports = (ctx) => {
     const counts = { new: plan.filter((p) => p.status === 'new').length, duplicate: plan.filter((p) => p.status === 'duplicate').length, unmatched: plan.filter((p) => p.status === 'unmatched').length };
 
     if (req.body.commit) {
-      const ins = db.prepare(`INSERT INTO results (person_id,item_key,value,raw_time,procedurals,points_down,source,source_ref,note,recorded_by,recorded_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,COALESCE(?,datetime('now')))`);
-      tx(db, () => { for (const p of plan) if (p.status === 'new') ins.run(p.person_id, p.item_key, p.final, p.raw, p.procedurals, p.points_down, source, p.ref, `Imported from ${matchName}`, req.user.id, p.at || null); });
+      // Each score belongs to a session: the one picked, else the person's session that covers the date (else their newest).
+      const chosen = req.body.session_id ? Number(req.body.session_id) : null;
+      if (chosen && !db.prepare('SELECT 1 FROM training_sessions WHERE id=?').get(chosen)) throw bad('Unknown session');
+      const sessionFor = (pid, at) => {
+        if (chosen) return chosen;
+        const ids = realm.personSessionIds(db, pid); if (!ids.length) return null;
+        const rows = db.prepare(`SELECT id,starts_on,ends_on FROM training_sessions WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY COALESCE(starts_on,created_at) DESC`).all(...ids);
+        const day = (at || new Date().toISOString()).slice(0, 10);
+        return (rows.find((x) => (!x.starts_on || x.starts_on <= day) && (!x.ends_on || x.ends_on >= day)) || rows[0]).id;
+      };
+      const ins = db.prepare(`INSERT INTO results (person_id,item_key,value,raw_time,procedurals,points_down,source,source_ref,note,recorded_by,recorded_at,session_id)
+        VALUES (?,?,?,?,?,?,?,?,?,?,COALESCE(?,datetime('now')),?)`);
+      tx(db, () => { for (const p of plan) if (p.status === 'new') ins.run(p.person_id, p.item_key, p.final, p.raw, p.procedurals, p.points_down, source, p.ref, `Imported from ${matchName}`, req.user.id, p.at || null, sessionFor(p.person_id, p.at)); });
       audit(db, req.user, 'import.results', `${source} ${matchName} ${JSON.stringify(counts)}`);
     }
     res.json({ committed: !!req.body.commit, source, matchName, stages, counts, items: items.map((i) => ({ key: i.key, name: i.name })), skipped: csvSkipped, rows: plan.slice(0, 500) });

@@ -23,17 +23,18 @@ test('range officer can record and see range data but nothing else in admin', as
   const shooter = await signup(s.base, 'Sam Shooter', 'sam@example.com');
   const samId = await pidOf(shooter);
   assert.equal((await scoreRun(s, ro, { person_id: samId, item_key: 'a2', raw_time: 50 })).status, 403, 'not a scorer yet');
-  await admin.patch(`/api/admin/users/${await uid('ro@example.com')}`, { is_scorer: true });
+  const { testSession } = require('../helpers');
+  await admin.post(`/api/sessions/${testSession(s.db)}/staff`, { email: 'ro@example.com', role: 'officer' });
   assert.equal((await ro.get('/api/auth/me')).json.user.roles.scorer, true);
 
   const mine = await scoreRun(s, ro, { person_id: samId, item_key: 'a2', raw_time: 50 });
   assert.equal(mine.status, 201);
   for (const p of ['/api/admin/people', '/api/admin/items', '/api/admin/settings', '/api/admin/orgs-list', '/api/admin/results']) assert.equal((await ro.get(p)).status, 200, p);
-  assert.equal((await ro.post('/api/admin/people', { name: 'Walk On' })).status, 201);
+  assert.equal((await ro.post('/api/admin/people', { name: 'Walk On' })).status, 400, 'must say which session');
+  assert.equal((await ro.post('/api/admin/people', { name: 'Walk On', session_id: testSession(s.db) })).status, 201);
   for (const p of ['/api/admin/users', '/api/admin/billing', '/api/admin/audit', '/api/admin/feedback']) assert.equal((await ro.get(p)).status, 403, p);
-  assert.equal((await ro.put('/api/admin/settings', { board_visibility: 'public' })).status, 403);
+  assert.equal((await ro.put('/api/admin/settings', { procedural_seconds: 9 })).status, 403);
   assert.equal((await ro.post('/api/admin/import/roster', { csv: 'name\nX' })).status, 403);
-  assert.equal((await ro.get('/api/board')).status, 403, 'range officers do not get the full board by default');
 
   // own runs editable, others' not
   assert.equal((await ro.patch(`/api/admin/results/${mine.json.result.id}`, { raw_time: 48 })).status, 200);
@@ -115,25 +116,28 @@ test('the only admin cannot delete themselves; admins can delete other users but
   assert.equal((await admin.del(`/api/admin/users/${await uid('removable@example.com')}`)).status, 200);
 });
 
-// ---------------------------------------------------------------- seasons
-test('board and person pages are per season; "all" spans seasons', async () => {
-  const c = await signup(s.base, 'Two Seasons', 'seasons@example.com', { code: joinCode });
+// ---------------------------------------------------------------- sessions (replaced seasons)
+test('board and person pages are per session; a church’s own leader (and the admin) can see all sessions together', async () => {
+  const c = await signup(s.base, 'Two Sessions', 'seasons@example.com', { code: joinCode });
   const pid = await pidOf(c);
-  const last = YEAR - 1;
-  s.db.prepare(`INSERT INTO results (person_id,item_key,value,source,recorded_at) VALUES (?,?,?,?,?)`).run(pid, 'a2', 35, 'manual', `${last}-06-01 12:00:00`);
+  const old = (await admin.post('/api/sessions', { name: `${YEAR - 1} session`, starts_on: `${YEAR - 1}-01-01`, ends_on: `${YEAR - 1}-12-31` })).json.id;
+  await admin.post(`/api/sessions/${old}/orgs`, { org_id: orgId });
+  s.db.prepare('INSERT INTO results (person_id,item_key,value,source,recorded_at,session_id) VALUES (?,?,?,?,?,?)').run(pid, 'a2', 35, 'manual', `${YEAR - 1}-06-01 12:00:00`, old);
   await scoreRun(s, admin, { person_id: pid, item_key: 'a2', raw_time: 45 });
+  const now = s.db.prepare("SELECT id FROM training_sessions WHERE name='Test session'").get().id;
   const row = async (q) => (await admin.get(`/api/board?org=${orgId}${q}`)).json.rows.find((r) => r.id === pid).cells.a2;
-  assert.equal((await row('')).best.value, 45, 'defaults to this season');
-  assert.equal((await row(`&season=${last}`)).best.value, 35);
-  assert.equal((await row('&season=all')).best.value, 35);
-  assert.equal((await row('&season=all')).attempts, 2);
-  const b = (await admin.get('/api/board')).json;
-  assert.equal(b.season, YEAR);
-  assert.ok(b.seasons.includes(last) && b.seasons.includes(YEAR));
-  assert.equal((await c.get(`/api/people/${pid}?season=${last}`)).json.history.a2.length, 1);
-  assert.equal((await c.get(`/api/people/${pid}`)).json.cells.a2.best.value, 45);
-  assert.equal((await admin.get(`/api/board?season=garbage`)).json.season, YEAR, 'bad input falls back to current season');
-  assert.match((await admin.get(`/api/board.csv?season=${last}`)).headers.get('content-disposition'), new RegExp(`cst-board-${last}`));
+  assert.equal((await row(`&session=${now}`)).best.value, 45);
+  assert.equal((await row(`&session=${old}`)).best.value, 35);
+  assert.equal((await row('&session=all')).best.value, 35);
+  assert.equal((await row('&session=all')).attempts, 2);
+  const b = (await c.get('/api/board')).json;
+  assert.ok([old, now].includes(b.session));
+  assert.deepEqual(b.sessions.map((x) => x.id).sort(), [old, now].sort(), 'a shooter can switch between their sessions');
+  assert.equal(b.canAll, false);
+  assert.equal((await c.get('/api/board?session=all')).status, 403);
+  assert.equal((await c.get(`/api/people/${pid}?session=${old}`)).json.history.a2.length, 1);
+  assert.equal((await c.get(`/api/people/${pid}?session=all`)).json.history.a2.length, 2, 'their own history spans sessions');
+  assert.match((await admin.get(`/api/board.csv?session=${old}`)).headers.get('content-disposition'), new RegExp(`${YEAR - 1}`));
 });
 
 test('PractiScore and CSV imports keep the match date, so they land in the right season', async () => {
@@ -177,21 +181,20 @@ test('expired sessions and reset tokens are purged', async () => {
 });
 
 // ---------------------------------------------------------------- shooters set their own church
-test('a shooter can pick their own church or go Independent, but not move someone else', async () => {
+test('a shooter joins a church with its join code (not by picking from a list), and can leave it', async () => {
   const other = (await admin.post('/api/admin/orgs', { name: 'Other Works' })).json.id;
   const me = await signup(s.base, 'Pat Picker', 'pat@example.com');
   const meId = await pidOf(me);
-  assert.deepEqual((await me.get('/api/churches')).json.orgs.map((o) => o.name).filter((n) => ['Other Works', 'Season Church'].includes(n)).sort(), ['Other Works', 'Season Church']);
-  assert.equal((await me.patch(`/api/people/${meId}`, { org_id: other })).status, 200);
-  assert.equal((await me.get('/api/auth/me')).json.user.person.org.name, 'Other Works');
-  assert.equal((await me.patch(`/api/people/${meId}`, { org_id: orgId })).status, 200, 'can switch churches');
-  assert.equal((await me.patch(`/api/people/${meId}`, { org_id: 999999 })).status, 404);
+  assert.deepEqual((await me.get('/api/churches')).json.orgs, [], 'no list of every church');
+  assert.equal((await me.patch(`/api/people/${meId}`, { org_id: other })).status, 403, 'cannot walk into a church');
+  assert.equal((await me.post('/api/auth/join', { code: joinCode })).status, 200);
+  assert.equal((await me.get('/api/auth/me')).json.user.person.org.name, 'Season Church');
   assert.equal((await me.patch(`/api/people/${meId}`, { org_id: null })).status, 200);
   assert.equal((await me.get('/api/auth/me')).json.user.person.org, null, 'Independent');
 
   // a church admin can edit a member's profile but not move them to another church
   const lead = await signup(s.base, 'Lee Leader', 'lee@example.com');
-  await me.patch(`/api/people/${meId}`, { org_id: orgId });
+  await me.post('/api/auth/join', { code: joinCode });
   await admin.post(`/api/admin/orgs/${orgId}/admins`, { email: 'lee@example.com' });
   assert.equal((await lead.patch(`/api/people/${meId}`, { org_id: other })).status, 403);
   assert.equal((await admin.patch(`/api/people/${meId}`, { org_id: other })).status, 200, 'program admins can');
@@ -204,7 +207,7 @@ test('church logo: leaders upload and remove it, members see it in their header,
   const lead = await signup(s.base, 'Lo Leader', 'lo@example.com');
   await admin.post(`/api/orgs/${org}/admins`, { email: 'lo@example.com' });
   const member = await signup(s.base, 'Mo Member', 'mo@example.com');
-  await member.patch(`/api/people/${await pidOf(member)}`, { org_id: org });
+  await admin.patch(`/api/people/${await pidOf(member)}`, { org_id: org });
   const outsider = await signup(s.base, 'Oz Outside', 'oz@example.com');
 
   assert.equal((await member.get('/api/auth/me')).json.user.brand, null, 'no logo yet');

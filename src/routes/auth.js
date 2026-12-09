@@ -4,6 +4,7 @@ const { hashPassword, verifyPassword, createSession, destroySession, setCookie, 
 const { bad, str, EMAIL_RE, randomCode, audit, getSettings } = require('../http');
 const { tx } = require('../db');
 const billing = require('../billing');
+const realm = require('../realm');
 
 function meView(db, user) {
   if (!user) return null;
@@ -17,11 +18,19 @@ function meView(db, user) {
   const brandId = (person && person.org && person.org.id) || (user.orgAdminOf[0] && user.orgAdminOf[0].id);
   const brandRow = brandId ? db.prepare('SELECT id,name,logo_updated FROM orgs WHERE id=?').get(brandId) : null;
   const brand = brandRow && brandRow.logo_updated ? { org_id: brandRow.id, name: brandRow.name, logo_url: `/api/orgs/${brandRow.id}/logo?v=${brandRow.logo_updated}` } : null;
+  // Sessions this user can see, newest first, with what they do in each.
+  const staff = new Set(realm.staffSessionIds(db, user, 'any')), runs = new Set(realm.staffSessionIds(db, user, 'instructor'));
+  const ids = realm.visibleSessionIds(db, user);
+  const sessions = ids.length ? db.prepare(`SELECT s.id,s.name,s.starts_on,s.ends_on,s.archived_at,s.owner_user_id,u.name AS owner_name,u.business_name
+    FROM training_sessions s LEFT JOIN users u ON u.id=s.owner_user_id WHERE s.id IN (${ids.map(() => '?').join(',')}) ORDER BY COALESCE(s.starts_on,s.created_at) DESC, s.id DESC`).all(...ids)
+    .map((x) => ({ id: x.id, name: x.name, starts_on: x.starts_on, ends_on: x.ends_on, archived: !!x.archived_at, instructor: x.business_name || x.owner_name || 'Program',
+      role: runs.has(x.id) ? 'instructor' : staff.has(x.id) ? 'officer' : 'member' })) : [];
   return {
-    id: user.id, name: user.name, email: user.email, brand,
-    roles: { admin: user.is_admin, scorer: !!user.is_scorer, orgAdminOf: user.orgAdminOf, participant: !!person },
+    id: user.id, name: user.name, email: user.email, brand, business_name: user.business_name || null,
+    roles: { admin: user.is_admin, instructor: !!user.is_instructor || user.is_admin, scorer: user.is_admin || staff.size > 0, orgAdminOf: user.orgAdminOf, participant: !!person },
     person,
-    boardVisible: user.is_admin || s.board_visibility !== 'private',
+    sessions,
+    boardVisible: user.is_admin || sessions.length > 0,
     programName: s.program_name,
   };
 }
@@ -32,7 +41,7 @@ module.exports = (ctx) => {
 
   r.get('/me', (req, res) => {
     const s = getSettings(db);
-    res.json({ user: meView(db, req.user), programName: s.program_name, publicBoard: s.board_visibility === 'public' });
+    res.json({ user: meView(db, req.user), programName: s.program_name, publicBoard: false });
   });
 
   r.post('/signup', (req, res) => {
@@ -45,9 +54,9 @@ module.exports = (ctx) => {
     if (password.length < 8) throw bad('Password must be at least 8 characters');
     if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email)) throw bad('An account with that email already exists. Try signing in.');
 
-    let claimPerson = null, org = null, warning = null, newOrgName = null, teachOrg = null;
+    let claimPerson = null, org = null, warning = null, newOrgName = null;
     if (role === 'leader') newOrgName = checkNewOrgName(req.body.org_name);
-    if (role === 'instructor') teachOrg = findInstructorOrg(req.body.instructor_code);
+    const business = role === 'instructor' ? (str(req.body.business_name, 100) || null) : null;
     if (role === 'shooter' && code) {
       claimPerson = db.prepare('SELECT * FROM people WHERE claim_code=? AND user_id IS NULL').get(code) || null;
       if (!claimPerson) org = db.prepare('SELECT * FROM orgs WHERE join_code=? AND archived_at IS NULL').get(code) || null;
@@ -61,8 +70,8 @@ module.exports = (ctx) => {
       } else if (newOrgName) {
         const orgId = createOrgFor(id, newOrgName);
         db.prepare('INSERT INTO people (user_id,org_id,name,email,claim_code) VALUES (?,?,?,?,?)').run(id, orgId, name, email, randomCode(8));
-      } else if (teachOrg) {
-        makeInstructor(id, teachOrg);
+      } else if (role === 'instructor') {
+        makeInstructor(id, business);
       } else {
         let orgId = null;
         if (org) {
@@ -80,10 +89,10 @@ module.exports = (ctx) => {
   });
 
   function loadMe(dbh, userId) {
-    const row = dbh.prepare('SELECT id,email,name,is_admin,is_scorer FROM users WHERE id=?').get(userId);
+    const row = dbh.prepare('SELECT id,email,name,is_admin,is_scorer,is_instructor,business_name FROM users WHERE id=?').get(userId);
     const orgs = dbh.prepare('SELECT o.id,o.name FROM org_admins a JOIN orgs o ON o.id=a.org_id WHERE a.user_id=? ORDER BY o.name').all(userId);
     const person = dbh.prepare('SELECT * FROM people WHERE user_id=?').get(userId) || null;
-    return { user: meView(dbh, { ...row, is_admin: !!row.is_admin, is_scorer: !!row.is_scorer, orgAdminOf: orgs, person }) };
+    return { user: meView(dbh, { ...row, is_admin: !!row.is_admin, is_scorer: !!row.is_scorer, is_instructor: !!row.is_instructor, orgAdminOf: orgs, person }) };
   }
 
   r.post('/login', (req, res) => {
@@ -164,16 +173,10 @@ module.exports = (ctx) => {
     audit(db, { id: userId }, 'org.self_create', orgName);
     return orgId;
   }
-  function findInstructorOrg(raw) {
-    const c = str(raw, 20).toUpperCase().replace(/\s+/g, '');
-    if (!c) throw bad('Enter the instructor code from your church or team leader');
-    const o = db.prepare('SELECT * FROM orgs WHERE instructor_code=? AND archived_at IS NULL').get(c);
-    if (!o) throw bad('That instructor code was not recognised. Ask your church or team leader for it (it is on their Church settings page).');
-    return o;
-  }
-  function makeInstructor(userId, o) {
-    db.prepare('UPDATE users SET is_scorer=1 WHERE id=?').run(userId);
-    audit(db, { id: userId }, 'instructor.self', o.name);
+  /** An instructor runs their own sessions; they see nothing until a church enrolls in one. */
+  function makeInstructor(userId, business) {
+    db.prepare('UPDATE users SET is_instructor=1, business_name=COALESCE(?,business_name) WHERE id=?').run(business, userId);
+    audit(db, { id: userId }, 'instructor.self', business || '');
   }
 
   // A signed-in user starts their own church or team and becomes its leader.
@@ -187,9 +190,9 @@ module.exports = (ctx) => {
     });
     res.status(201).json({ ok: true, org_id: orgId, ...loadMe(db, req.user.id) });
   });
-  // A signed-in user becomes an instructor (range officer) with a church's instructor code.
+  // A signed-in user becomes an instructor, to run their own sessions.
   r.post('/instructor', requireUser, (req, res) => {
-    makeInstructor(req.user.id, findInstructorOrg(req.body.code));
+    makeInstructor(req.user.id, str(req.body.business_name, 100) || null);
     res.json({ ok: true, ...loadMe(db, req.user.id) });
   });
 

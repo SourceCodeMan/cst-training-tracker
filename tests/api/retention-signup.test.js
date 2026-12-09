@@ -16,7 +16,9 @@ const addPerson = async (name, org = orgId) => (await admin.post('/api/admin/peo
 before(async () => {
   s = await startServer(); admin = await loginAdmin(s.base);
   orgId = (await admin.post('/api/admin/orgs', { name: 'Hope Chapel' })).json.id;
-  classId = (await admin.post(`/api/orgs/${orgId}/classes`, { title: 'Evening class', on_date: ymd(), start_time: '00:00', end_time: '23:59' })).json.id;
+  const sess = (await admin.post('/api/sessions', { name: 'Hope session' })).json.id;
+  await admin.post(`/api/sessions/${sess}/orgs`, { org_id: orgId });
+  classId = (await admin.post(`/api/sessions/${sess}/classes`, { title: 'Evening class', on_date: ymd(), start_time: '00:00', end_time: '23:59' })).json.id;
 });
 after(() => s.close());
 
@@ -91,7 +93,6 @@ test('a church that stops attending is archived, hidden, and can be restored', a
   assert.ok(!(await admin.get('/api/churches')).json.orgs.some((o) => o.id === oid), 'not offered to shooters');
   assert.ok(!(await admin.get('/api/admin/orgs-list')).json.orgs.some((o) => o.id === oid));
   assert.ok((await admin.get('/api/admin/orgs-list?all=1')).json.orgs.some((o) => o.id === oid));
-  assert.equal((await admin.post(`/api/orgs/${oid}/classes`, { weekday: 2, start_time: '18:00', end_time: '20:00' })).status, 400);
   assert.equal((await admin.post(`/api/admin/orgs/${oid}/restore`)).status, 200);
   assert.ok((await admin.get('/api/churches')).json.orgs.some((o) => o.id === oid));
 

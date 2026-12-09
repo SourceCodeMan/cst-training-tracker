@@ -8,6 +8,7 @@ const { occursOn, localDate, inSeason, NOT_IN_SEASON } = require('./classes').he
 const billing = require('../billing');
 const { normDate } = require('../practiscore');
 const { permitInfo } = require('../boardData');
+const realm = require('../realm');
 
 module.exports = (ctx) => {
   const { db } = ctx;
@@ -17,9 +18,21 @@ module.exports = (ctx) => {
   const SCORER_ROUTES = [['POST', /^\/results$/], ['GET', /^\/results$/], ['PATCH', /^\/results\/\d+$/], ['DELETE', /^\/results\/\d+$/],
     ['GET', /^\/people$/], ['POST', /^\/people$/], ['GET', /^\/items$/], ['GET', /^\/settings$/], ['GET', /^\/orgs-list$/]];
   r.use((req, res, next) => (SCORER_ROUTES.some(([m, re]) => m === req.method && re.test(req.path)) ? requireScorer : requireAdmin)(req, res, next));
-  const ownOrAdmin = (req, row) => { if (!req.user.is_admin && row.recorded_by !== req.user.id) throw new ApiError(403, 'Range officers can only change runs they entered'); };
+  // A run can be changed by whoever entered it, the session's instructors, or the admin.
+  const ownOrAdmin = (req, row) => {
+    if (req.user.is_admin || row.recorded_by === req.user.id) return;
+    if (row.session_id && realm.canRunSession(db, req.user, row.session_id)) return;
+    throw new ApiError(403, 'Range officers can only change runs they entered');
+  };
+  // Range Entry for non-admins covers only the sessions they help run, and the people in them.
+  const staffIds = (req) => realm.staffSessionIds(db, req.user);
 
-  r.get('/orgs-list', (req, res) => res.json({ orgs: db.prepare(`SELECT id,name,archived_at FROM orgs ${req.query.all ? '' : 'WHERE archived_at IS NULL'} ORDER BY name`).all() }));
+  r.get('/orgs-list', (req, res) => {
+    const rows = db.prepare(`SELECT id,name,archived_at FROM orgs ${req.query.all ? '' : 'WHERE archived_at IS NULL'} ORDER BY name`).all();
+    if (req.user.is_admin) return res.json({ orgs: rows });
+    const ids = staffIds(req); const ok = new Set(ids.length ? db.prepare(`SELECT org_id FROM session_orgs WHERE session_id IN (${ids.map(() => '?').join(',')})`).all(...ids).map((r) => r.org_id) : []);
+    res.json({ orgs: rows.filter((o) => ok.has(o.id)) });
+  });
 
   const item = (key) => db.prepare('SELECT * FROM items WHERE key=?').get(key) || (() => { throw notFound('Unknown course'); })();
   const person = (id) => db.prepare('SELECT * FROM people WHERE id=?').get(id) || (() => { throw notFound('Person not found'); })();
@@ -47,14 +60,17 @@ module.exports = (ctx) => {
       ? db.prepare('SELECT class_id,checked_in_at FROM class_attendance WHERE class_id=? AND on_date=? AND person_id=?').get(classId, day, p.id)
       : db.prepare('SELECT class_id,checked_in_at FROM class_attendance WHERE on_date=? AND person_id=? ORDER BY checked_in_at IS NULL, signed_up_at LIMIT 1').get(day, p.id);
     let useClass = att ? att.class_id : null;
+    // Only classes of sessions this user helps run, and that the person is in.
+    const mine = staffIds(req), theirs = realm.personSessionIds(db, p.id);
+    if (att && !mine.includes(db.prepare('SELECT session_id FROM classes WHERE id=?').get(att.class_id).session_id)) throw new ApiError(403, 'That class is in a session you do not help run');
     if (!att) {
-      const todays = db.prepare('SELECT c.*,o.name AS org_name FROM classes c JOIN orgs o ON o.id=c.org_id WHERE c.active=1 AND o.archived_at IS NULL').all()
-        .filter((c) => occursOn(c, day)).map((c) => ({ id: c.id, org_id: c.org_id, title: c.title, org_name: c.org_name, start_time: c.start_time, end_time: c.end_time }));
+      const todays = db.prepare(`SELECT c.*,s.name AS session_name FROM classes c JOIN training_sessions s ON s.id=c.session_id WHERE c.active=1 AND s.archived_at IS NULL`).all()
+        .filter((c) => occursOn(c, day) && mine.includes(c.session_id) && theirs.includes(c.session_id))
+        .map((c) => ({ id: c.id, session_id: c.session_id, session_name: c.session_name, org_name: c.session_name, title: c.title, start_time: c.start_time, end_time: c.end_time }));
       // walk_in without a class (a run queued on a tablet that was offline): their church's class tonight, else the first one.
-      const walkIn = !req.body.walk_in ? null : classId ? todays.find((c) => c.id === classId)
-        : (todays.find((c) => c.org_id === p.org_id) || todays[0]);
+      const walkIn = !req.body.walk_in ? null : classId ? todays.find((c) => c.id === classId) : todays[0];
       if (!walkIn) {
-        if (!todays.length) throw new ApiError(409, "There is no class today, so runs can't be recorded. A church leader can add one under Church > Classes.", { code: 'no_class', classes: [] });
+        if (!todays.length) throw new ApiError(409, `There is no class today in a session ${p.name} is in, so runs can't be recorded. The instructor sets classes under Sessions, and adds churches to the session.`, { code: 'no_class', classes: [] });
         throw new ApiError(409, `${p.name} is not signed up for tonight's class. Sign them up first.`, { code: 'needs_signup', classes: todays });
       }
       if (!inSeason(db, p.id)) throw new ApiError(403, NOT_IN_SEASON);
@@ -64,9 +80,10 @@ module.exports = (ctx) => {
       ON CONFLICT(class_id,on_date,person_id) DO UPDATE SET checked_in_at=COALESCE(checked_in_at,excluded.checked_in_at),checked_in_by=COALESCE(checked_in_by,excluded.checked_in_by)`);
     if (!att || !att.checked_in_at) checkIn.run(useClass, day, p.id, req.user.id); // shooting means they are here
     const q = req.body.qualified === 1 || req.body.qualified === true ? 1 : req.body.qualified === 0 || req.body.qualified === false ? 0 : null;
-    const ins = db.prepare(`INSERT INTO results (person_id,item_key,value,value2,raw_time,procedurals,points_down,gun,sights,qualified,source,client_id,note,recorded_by,recorded_at,class_id)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,datetime('now')),?)`).run(p.id, it.key, data.value, data.value2, data.raw_time, data.procedurals, data.points_down,
-      str(req.body.gun, 100) || null, str(req.body.sights, 100) || null, q, 'range', clientId, str(req.body.note, 500) || null, req.user.id, at, useClass);
+    const sessionId = db.prepare('SELECT session_id FROM classes WHERE id=?').get(useClass).session_id;
+    const ins = db.prepare(`INSERT INTO results (person_id,item_key,value,value2,raw_time,procedurals,points_down,gun,sights,qualified,source,client_id,note,recorded_by,recorded_at,class_id,session_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,datetime('now')),?,?)`).run(p.id, it.key, data.value, data.value2, data.raw_time, data.procedurals, data.points_down,
+      str(req.body.gun, 100) || null, str(req.body.sights, 100) || null, q, 'range', clientId, str(req.body.note, 500) || null, req.user.id, at, useClass, sessionId);
     res.status(201).json({ result: resultView(Number(ins.lastInsertRowid)) });
   });
 
@@ -75,7 +92,7 @@ module.exports = (ctx) => {
     const rows = db.prepare(`SELECT r.id,r.person_id,r.item_key,r.value,r.value2,r.raw_time,r.procedurals,r.points_down,r.gun,r.sights,r.qualified,r.source,r.recorded_at,
       p.name AS person_name,o.name AS org_name,i.name AS item_name,i.kind
       FROM results r JOIN people p ON p.id=r.person_id LEFT JOIN orgs o ON o.id=p.org_id JOIN items i ON i.key=r.item_key
-      WHERE r.recorded_at>=? ORDER BY r.recorded_at DESC, r.id DESC LIMIT 200`).all(since);
+      WHERE r.recorded_at>=? ${req.user.is_admin ? '' : `AND r.session_id IN (${staffIds(req).map(Number).join(',') || 'NULL'})`} ORDER BY r.recorded_at DESC, r.id DESC LIMIT 200`).all(since);
     res.json({ results: rows });
   });
 
@@ -113,6 +130,7 @@ module.exports = (ctx) => {
       WHERE (lower(p.name) LIKE ? OR lower(COALESCE(p.email,'')) LIKE ?) ${org ? 'AND p.org_id=?' : ''} ${req.query.all ? '' : 'AND p.active=1 AND o.archived_at IS NULL'}
       ORDER BY p.name LIMIT 500`).all(q, q, ...(org ? [org] : []));
     let out = rows.map((p) => { const [gun, sights] = (p.last_gun || '|').split('|'); const { last_gun, ...rest } = p; return { ...rest, cwp_status: permitInfo(db, p.cwp_exp), has_account: !!p.has_account, gun: gun || '', sights: sights || '' }; });
+    if (!req.user.is_admin) { const ids = staffIds(req); out = out.filter((p) => realm.personSessionIds(db, p.id).some((s) => ids.includes(s))); }
     if (req.query.permits) out = out.filter((p) => ['expired', 'expiring'].includes(p.cwp_status));
     res.json({ people: out });
   });
@@ -124,9 +142,15 @@ module.exports = (ctx) => {
     const email = str(req.body.email, 200).toLowerCase() || null; if (email && !EMAIL_RE.test(email)) throw bad('Invalid email');
     const rawCwp = str(req.body.cwp_exp, 20); const cwp = rawCwp ? normDate(rawCwp) : null; if (rawCwp && !cwp) throw bad('Date must look like 2029-07-15 or 7/15/2029');
     const gate = billing.canAddPeople(db, orgId); if (!gate.ok) throw new ApiError(402, gate.reason);
+    // A new walk-in at the range goes into the session being run (instructors and officers must say which).
+    const sessionId = req.body.session_id ? toId(req.body.session_id) : null;
+    if (!req.user.is_admin && !sessionId) throw bad('Pick the session they are joining');
+    if (sessionId && !realm.canScoreSession(db, req.user, sessionId)) throw new ApiError(403, 'You do not help run that session');
     const ins = db.prepare('INSERT INTO people (org_id,name,email,cwp_exp,claim_code) VALUES (?,?,?,?,?)').run(orgId, name, email, cwp, randomCode(8));
+    const id = Number(ins.lastInsertRowid);
+    if (sessionId && !realm.inSession(db, id, sessionId)) db.prepare('INSERT OR IGNORE INTO session_people (session_id,person_id) VALUES (?,?)').run(sessionId, id);
     audit(db, req.user, 'person.create', name);
-    res.status(201).json({ id: Number(ins.lastInsertRowid) });
+    res.status(201).json({ id });
   });
 
   r.patch('/people/:id', (req, res) => {
@@ -150,6 +174,7 @@ module.exports = (ctx) => {
     tx(db, () => {
       db.prepare('UPDATE results SET person_id=? WHERE person_id=?').run(into.id, from.id);
       db.prepare('INSERT OR IGNORE INTO person_goals (person_id,item_key,value,value2,updated_by) SELECT ?,item_key,value,value2,updated_by FROM person_goals WHERE person_id=?').run(into.id, from.id);
+      db.prepare('INSERT OR IGNORE INTO session_people (session_id,person_id) SELECT session_id,? FROM session_people WHERE person_id=?').run(into.id, from.id);
       db.prepare('INSERT OR IGNORE INTO class_attendance (class_id,on_date,person_id,signed_up_at,checked_in_at,checked_in_by) SELECT class_id,on_date,?,signed_up_at,checked_in_at,checked_in_by FROM class_attendance WHERE person_id=?').run(into.id, from.id);
       if (from.user_id) db.prepare('UPDATE people SET user_id=NULL WHERE id=?').run(from.id);
       if (from.user_id) db.prepare('UPDATE people SET user_id=? WHERE id=?').run(from.user_id, into.id);
@@ -207,10 +232,10 @@ module.exports = (ctx) => {
 
   // ---- Users -------------------------------------------------------------
   r.get('/users', (_req, res) => {
-    const users = db.prepare(`SELECT u.id,u.name,u.email,u.is_admin,u.is_scorer,u.created_at,
+    const users = db.prepare(`SELECT u.id,u.name,u.email,u.is_admin,u.is_scorer,u.is_instructor,u.business_name,u.created_at,
       (SELECT group_concat(o.name,', ') FROM org_admins a JOIN orgs o ON o.id=a.org_id WHERE a.user_id=u.id) AS admin_of
       FROM users u ORDER BY u.name`).all();
-    res.json({ users: users.map((u) => ({ ...u, is_admin: !!u.is_admin, is_scorer: !!u.is_scorer })) });
+    res.json({ users: users.map((u) => ({ ...u, is_admin: !!u.is_admin, is_scorer: !!u.is_scorer, is_instructor: !!u.is_instructor })) });
   });
   r.patch('/users/:id', (req, res) => {
     const id = toId(req.params.id);
@@ -221,6 +246,10 @@ module.exports = (ctx) => {
       if (!makeAdmin && u.is_admin && db.prepare('SELECT COUNT(*) c FROM users WHERE is_admin=1').get().c <= 1) throw bad('There must be at least one admin');
       db.prepare('UPDATE users SET is_admin=? WHERE id=?').run(makeAdmin, id);
       audit(db, req.user, 'user.admin', `${u.email}=${makeAdmin}`);
+    }
+    if (req.body.is_instructor !== undefined) {
+      db.prepare('UPDATE users SET is_instructor=? WHERE id=?').run(req.body.is_instructor ? 1 : 0, id);
+      audit(db, req.user, 'user.instructor', `${u.email}=${req.body.is_instructor ? 1 : 0}`);
     }
     if (req.body.is_scorer !== undefined) {
       db.prepare('UPDATE users SET is_scorer=? WHERE id=?').run(req.body.is_scorer ? 1 : 0, id);

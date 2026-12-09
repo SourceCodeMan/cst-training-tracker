@@ -50,6 +50,7 @@ function createApp({ db, secureCookies = false, now = null, stripe = null, sheet
   app.use('/api/admin', require('./routes/admin')(ctx));
   app.use('/api/admin/import', require('./routes/imports')(ctx));
   app.use('/api', require('./routes/classes')(ctx));
+  app.use('/api', require('./routes/sessions')(ctx));
   app.use('/api', billingRoutes.routes(ctx));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
