@@ -1,5 +1,6 @@
 import { h, clear, toast, modal } from './util.js';
 import * as A from './api.js';
+import { siteFooter } from './views/legal.js';
 
 export const state = { me: null, programName: 'Safety Team Training Program' };
 
@@ -17,6 +18,9 @@ const views = {
   admin: () => import('./views/admin.js').then((m) => m.adminPage),
   reset: () => import('./views/auth.js').then((m) => m.resetPassword),
   kiosk: () => import('./views/board.js').then((m) => m.kioskBoard),
+  privacy: () => import('./views/legal.js').then((m) => m.privacyPage),
+  terms: () => import('./views/legal.js').then((m) => m.termsPage),
+  disclaimer: () => import('./views/legal.js').then((m) => m.disclaimerPage),
 };
 
 const ME_KEY = 'cst_me_v1';
@@ -132,7 +136,7 @@ function shell(route) {
       h('button', { class: 'btn light small', onclick: feedbackDialog }, 'Feedback'),
       h('button', { class: 'btn light small', onclick: signOut }, 'Sign out')));
   const main = h('main', { id: 'main', tabindex: '-1' });
-  const app = document.getElementById('app'); clear(app); app.append(bar, main);
+  const app = document.getElementById('app'); clear(app); app.append(bar, main, siteFooter());
   return main;
 }
 
@@ -151,7 +155,7 @@ export async function render() {
   const parts = (location.hash.replace(/^#\/?/, '') || defaultRoute()).split('/');
   if (!location.hash) { history.replaceState(null, '', '#/' + parts.join('/')); }
   const name = parts[0], params = parts.slice(1);
-  const needsAuth = !['home', 'pricing', 'login', 'signup', 'reset'].includes(name);
+  const needsAuth = !['home', 'pricing', 'login', 'signup', 'reset', 'privacy', 'terms', 'disclaimer'].includes(name);
   if (needsAuth && !state.me) { location.hash = '#/login'; return; }
   if (!views[name]) { location.hash = '#/' + defaultRoute(); return; }
   const main = shell(parts.join('/'));

@@ -69,6 +69,8 @@ export function pricingPage(el) {
       faq('What counts as a person?', 'Anyone on your roster: shooters, leaders and range officers. People who left can be taken off the roster, and their past scores are kept.'),
       faq('Do shooters have to pay?', 'No. The team pays one price, and every person on the roster gets a free login.'),
       faq('Can a business use it?', 'Yes. Anywhere the app says “church”, read “your team”: churches, schools, businesses and security teams all work the same way.'),
-      faq('Can we leave and take our data?', 'Yes. Export the scoreboard to a spreadsheet at any time.'))));
+      faq('Can we leave and take our data?', 'Yes. Export the scoreboard to a spreadsheet at any time.'),
+      faq('Who runs this?', 'The app is developed and operated by C6 Enterprises LLC in Greenville, South Carolina. See the Privacy Policy, Terms of Use and Safety Disclaimer linked at the bottom of every page.')),
+    h('p', { class: 'muted small', style: 'text-align:center' }, 'Plans are subject to the ', h('a', { href: '#/terms' }, 'Terms of Use'), ' and ', h('a', { href: '#/privacy' }, 'Privacy Policy'), '.')));
 }
 function faq(q, a) { return h('details', { class: 'mk-faq' }, h('summary', null, q), h('p', null, a)); }

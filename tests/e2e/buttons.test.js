@@ -33,7 +33,7 @@ before(async () => {
   await admin.post('/api/auth/login', { email: 'admin@example.test', password: 'demo-password' });
   // An Independent shooter and a range officer, next to the demo's admin, church leader and church shooter.
   const ind = client(e2e.base);
-  await ind.post('/api/auth/signup', { name: 'Ivy Independent', email: 'independent@example.test', password: 'demo-password' });
+  await ind.post('/api/auth/signup', { accept_terms: true, name: 'Ivy Independent', email: 'independent@example.test', password: 'demo-password' });
   await ind.post('/api/auth/participant');
   // The demo already has a range officer (ro@example.test) on the instructor's session.
   // Tonight's class in that session: two Riverside people signed up, one already checked in, so every class button shows.
@@ -208,7 +208,7 @@ test('each role is kept out of pages that are not theirs', async () => {
 });
 
 test('signed-out visitor: every button', async () => {
-  await sweep('Visitor (signed out)', null, ['home', 'pricing', 'login', 'signup']);
+  await sweep('Visitor (signed out)', null, ['home', 'pricing', 'login', 'signup', 'privacy', 'terms', 'disclaimer']);
   check('Visitor (signed out)');
 });
 

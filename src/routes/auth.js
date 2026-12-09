@@ -2,7 +2,7 @@
 const express = require('express');
 const { hashPassword, verifyPassword, createSession, destroySession, setCookie, clearCookie, requireUser, sha } = require('../auth');
 const { bad, str, EMAIL_RE, randomCode, audit, getSettings } = require('../http');
-const { tx } = require('../db');
+const { tx, TERMS_VERSION } = require('../db');
 const billing = require('../billing');
 const realm = require('../realm');
 
@@ -52,6 +52,7 @@ module.exports = (ctx) => {
     if (!name) throw bad('Please enter your name');
     if (!EMAIL_RE.test(email)) throw bad('Please enter a valid email');
     if (password.length < 8) throw bad('Password must be at least 8 characters');
+    if (!req.body.accept_terms) throw bad('Please agree to the Terms of Use and Privacy Policy to create an account');
     if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email)) throw bad('An account with that email already exists. Try signing in.');
 
     let claimPerson = null, org = null, warning = null, newOrgName = null;
@@ -63,7 +64,7 @@ module.exports = (ctx) => {
       if (!claimPerson && !org) throw bad('That code was not recognised. Check it, or leave it blank to join later.');
     }
     const userId = tx(db, () => {
-      const u = db.prepare('INSERT INTO users (email,name,password_hash) VALUES (?,?,?)').run(email, name, hashPassword(password));
+      const u = db.prepare("INSERT INTO users (email,name,password_hash,terms_accepted_at,terms_version) VALUES (?,?,?,datetime('now'),?)").run(email, name, hashPassword(password), TERMS_VERSION);
       const id = Number(u.lastInsertRowid);
       if (claimPerson) {
         db.prepare('UPDATE people SET user_id=?, email=COALESCE(email,?) WHERE id=?').run(id, email, claimPerson.id);

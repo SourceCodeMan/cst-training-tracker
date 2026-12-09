@@ -15,7 +15,13 @@ for (let v = 1; v < MIGRATIONS.length; v++) {
     const file = path.join(dir, 'old.db');
     const old = new DatabaseSync(file);
     old.exec('CREATE TABLE schema_version (v INTEGER NOT NULL); INSERT INTO schema_version VALUES (0);');
-    for (let i = 0; i < v; i++) old.exec(MIGRATIONS[i]);
+    for (let i = 0; i < v; i++) {
+      const m = MIGRATIONS[i];
+      if (typeof m === 'string') { old.exec(m); continue; }
+      if (m.fkOff) old.exec('PRAGMA foreign_keys=OFF');
+      old.exec(m.sql);
+      if (m.fkOff) old.exec('PRAGMA foreign_keys=ON');
+    }
     old.prepare('UPDATE schema_version SET v=?').run(v);
     old.exec(`INSERT INTO users (email,name,password_hash) VALUES ('old@example.com','Old','x');
       INSERT INTO orgs (name,join_code) VALUES ('Old Church','ABC123');

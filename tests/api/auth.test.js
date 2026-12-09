@@ -17,11 +17,11 @@ test('signup creates an account, a participant profile and a session', async () 
 
 test('signup validates input and rejects duplicates', async () => {
   const c = client(s.base);
-  assert.equal((await c.post('/api/auth/signup', { name: '', email: 'x@example.com', password: 'password-123' })).status, 400);
-  assert.equal((await c.post('/api/auth/signup', { name: 'X', email: 'not-an-email', password: 'password-123' })).status, 400);
-  assert.equal((await c.post('/api/auth/signup', { name: 'X', email: 'x@example.com', password: 'short' })).status, 400);
+  assert.equal((await c.post('/api/auth/signup', { accept_terms: true, name: '', email: 'x@example.com', password: 'password-123' })).status, 400);
+  assert.equal((await c.post('/api/auth/signup', { accept_terms: true, name: 'X', email: 'not-an-email', password: 'password-123' })).status, 400);
+  assert.equal((await c.post('/api/auth/signup', { accept_terms: true, name: 'X', email: 'x@example.com', password: 'short' })).status, 400);
   await signup(s.base, 'Dup', 'dup@example.com');
-  const again = await c.post('/api/auth/signup', { name: 'Dup2', email: 'DUP@example.com', password: 'password-123' });
+  const again = await c.post('/api/auth/signup', { accept_terms: true, name: 'Dup2', email: 'DUP@example.com', password: 'password-123' });
   assert.equal(again.status, 400, 'email is case-insensitive unique');
 });
 
@@ -57,9 +57,9 @@ test('join code puts a new participant in the church; claim code links a roster 
   const c2 = await signup(s.base, 'Rita Real', 'rita@example.com', { code: claim.toLowerCase() });
   assert.equal((await c2.get('/api/auth/me')).json.user.person.id, pid, 'linked to the existing roster entry');
   // a claim code cannot be reused
-  const r = await client(s.base).post('/api/auth/signup', { name: 'Thief', email: 'thief@example.com', password: 'password-123', code: claim });
+  const r = await client(s.base).post('/api/auth/signup', { accept_terms: true, name: 'Thief', email: 'thief@example.com', password: 'password-123', code: claim });
   assert.equal(r.status, 400);
-  assert.equal((await client(s.base).post('/api/auth/signup', { name: 'Bad', email: 'bad@example.com', password: 'password-123', code: 'ZZZZZZ' })).status, 400);
+  assert.equal((await client(s.base).post('/api/auth/signup', { accept_terms: true, name: 'Bad', email: 'bad@example.com', password: 'password-123', code: 'ZZZZZZ' })).status, 400);
 });
 
 test('state-changing requests must be JSON and same-origin', async () => {
@@ -90,4 +90,13 @@ test('security headers present and passwords are never returned', async () => {
 test('many successful logins are never rate limited (shared church wifi)', async () => {
   await signup(s.base, 'Busy', 'busy@example.com');
   for (let i = 0; i < 15; i++) assert.equal((await client(s.base).post('/api/auth/login', { email: 'busy@example.com', password: 'password-123' })).status, 200);
+});
+
+test('sign-up needs the Terms accepted, and records when and which version', async () => {
+  const c = client(s.base);
+  const no = await c.post('/api/auth/signup', { name: 'Nia', email: 'nia@example.com', password: 'password-123' });
+  assert.equal(no.status, 400); assert.match(no.json.error, /Terms of Use/);
+  assert.equal((await c.post('/api/auth/signup', { accept_terms: true, name: 'Nia', email: 'nia@example.com', password: 'password-123' })).status, 201);
+  const u = s.db.prepare("SELECT terms_accepted_at, terms_version FROM users WHERE email='nia@example.com'").get();
+  assert.ok(u.terms_accepted_at); assert.equal(u.terms_version, require('../../src/db').TERMS_VERSION);
 });
