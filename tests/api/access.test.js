@@ -194,3 +194,17 @@ test('an admin cannot remove their own admin role, even when another admin exist
   assert.equal((await other.patch(`/api/admin/users/${otherId}`, { is_admin: false })).status, 400, 'the other admin cannot either');
   assert.equal((await admin.patch(`/api/admin/users/${otherId}`, { is_admin: false })).status, 200, 'but one admin can demote another');
 });
+
+test('an account made before sessions existed still loads My Scores', async () => {
+  // Older accounts have a person record but no session at all.
+  const { hashPassword } = require('../../src/auth');
+  const uid = Number(s.db.prepare("INSERT INTO users (email,name,password_hash) VALUES ('old@example.com','Old Timer',?)").run(hashPassword('old-password-1')).lastInsertRowid);
+  const pid = Number(s.db.prepare('INSERT INTO people (name,user_id,claim_code) VALUES (?,?,?)').run('Old Timer', uid, 'OLDTIME1').lastInsertRowid);
+  const c = client(s.base);
+  const me = (await c.post('/api/auth/login', { email: 'old@example.com', password: 'old-password-1' })).json.user;
+  assert.deepEqual(me.sessions, []);
+  const p = await c.get('/api/people/' + pid);
+  assert.equal(p.status, 200, p.text);
+  assert.ok(Array.isArray(p.json.sessions));
+  assert.equal((await c.get('/api/classes/mine')).status, 200);
+});
