@@ -120,11 +120,12 @@ test('the only admin cannot delete themselves; admins can delete other users but
 test('board and person pages are per session; a church’s own leader (and the admin) can see all sessions together', async () => {
   const c = await signup(s.base, 'Two Sessions', 'seasons@example.com', { code: joinCode });
   const pid = await pidOf(c);
+  await scoreRun(s, admin, { person_id: pid, item_key: 'a2', raw_time: 45 });
   const old = (await admin.post('/api/sessions', { name: `${YEAR - 1} session`, starts_on: `${YEAR - 1}-01-01`, ends_on: `${YEAR - 1}-12-31` })).json.id;
   await admin.post(`/api/sessions/${old}/orgs`, { org_id: orgId });
   s.db.prepare('INSERT INTO results (person_id,item_key,value,source,recorded_at,session_id) VALUES (?,?,?,?,?,?)').run(pid, 'a2', 35, 'manual', `${YEAR - 1}-06-01 12:00:00`, old);
-  await scoreRun(s, admin, { person_id: pid, item_key: 'a2', raw_time: 45 });
-  const now = s.db.prepare("SELECT id FROM training_sessions WHERE name='Test session'").get().id;
+  const now = s.db.prepare("SELECT session_id FROM results WHERE person_id=? AND raw_time=45").get(pid).session_id;
+  assert.notEqual(now, old);
   const row = async (q) => (await admin.get(`/api/board?org=${orgId}${q}`)).json.rows.find((r) => r.id === pid).cells.a2;
   assert.equal((await row(`&session=${now}`)).best.value, 45);
   assert.equal((await row(`&session=${old}`)).best.value, 35);

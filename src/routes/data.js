@@ -32,7 +32,8 @@ module.exports = (ctx) => {
     let sessionId;
     if (req.query.session === 'all') { if (!mayAll) throw forbidden('Pick a session'); sessionId = 'all'; }
     else if (req.query.session) { sessionId = toId(req.query.session); if (!pool.includes(sessionId)) throw forbidden('You are not part of that session'); }
-    else sessionId = sessions.length ? sessions[0].id : (mayAll ? 'all' : null);
+    // The program admin starts on everything; everyone else on their newest session.
+    else sessionId = req.user.is_admin && !orgId ? 'all' : sessions.length ? sessions[0].id : (mayAll ? 'all' : null);
     if (orgId && !ownChurch && !req.user.is_admin && sessionId == null) throw forbidden('You do not share a session with this church');
     const sort = str(req.query.sort, 30) || 'a2';
     const dir = req.query.dir === 'desc' ? 'desc' : 'asc';

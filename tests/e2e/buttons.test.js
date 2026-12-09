@@ -35,18 +35,15 @@ before(async () => {
   const ind = client(e2e.base);
   await ind.post('/api/auth/signup', { name: 'Ivy Independent', email: 'independent@example.test', password: 'demo-password' });
   await ind.post('/api/auth/participant');
-  const ro = client(e2e.base);
-  await ro.post('/api/auth/signup', { name: 'Robin Officer', email: 'ro@example.test', password: 'demo-password' });
-  const roId = (await admin.get('/api/admin/users')).json.users.find((u) => u.email === 'ro@example.test').id;
-  await admin.patch(`/api/admin/users/${roId}`, { is_scorer: true });
-  // Tonight's class at Riverside: two signed up, one already checked in, so every class button shows.
+  // The demo already has a range officer (ro@example.test) on the instructor's session.
+  // Tonight's class in that session: two Riverside people signed up, one already checked in, so every class button shows.
   const riverside = e2e.db.prepare("SELECT id FROM orgs WHERE name='Riverside Chapel'").get().id;
-  const cls = e2e.db.prepare("SELECT id FROM classes WHERE org_id=? AND on_date=?").get(riverside, ymd()).id;
+  const sess = e2e.db.prepare('SELECT session_id FROM session_orgs WHERE org_id=?').get(riverside).session_id;
+  const cls = e2e.db.prepare("SELECT id FROM classes WHERE session_id=? AND on_date=?").get(sess, ymd()).id;
   const ppl = e2e.db.prepare('SELECT id FROM people WHERE org_id=? ORDER BY id LIMIT 3').all(riverside);
   e2e.db.prepare('INSERT INTO class_attendance (class_id,on_date,person_id) VALUES (?,?,?)').run(cls, ymd(), ppl[1].id);
   e2e.db.prepare("INSERT INTO class_attendance (class_id,on_date,person_id,checked_in_at) VALUES (?,?,?,strftime('%Y-%m-%dT%H:%M:%f','now'))").run(cls, ymd(), ppl[2].id);
-  // A weekly class too, so the leader's class list has rows.
-  await admin.post(`/api/orgs/${riverside}/classes`, { title: 'Tuesday night', weekday: 2, start_time: '18:00', end_time: '20:00' });
+
 });
 
 after(async () => {

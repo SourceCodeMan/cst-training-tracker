@@ -34,7 +34,7 @@ export function signup(el) {
   const drawExtra = () => {
     extra.replaceChildren(
       role === 'shooter' ? h('label', { class: 'field' }, h('span', null, 'Church join code or personal code (optional)'), h('input', { name: 'code', autocapitalize: 'characters', autocomplete: 'off', placeholder: 'e.g. K7F2QX' }),
-        help('Your church leader can give you this. Leave it blank if you don\u2019t have one: a church or instructor can add you later by your email.'))
+        help('Your church leader can give you this. Leave it blank if you don\u2019t have one: a church or instructor can add you later using the address you sign up with.'))
       : role === 'leader' ? h('label', { class: 'field' }, h('span', null, 'Name of your church or team'), h('input', { name: 'org_name', autocomplete: 'organization', required: true, placeholder: 'e.g. Grace Fellowship Safety Team' }),
         help('This creates your church or team with you as its leader. You\u2019ll get a join code to share with your members. You are also added to its roster so you can track your own scores.'))
       : h('label', { class: 'field' }, h('span', null, 'Your training business (optional)'), h('input', { name: 'business_name', autocomplete: 'organization', placeholder: 'e.g. Reyes Range Safety' }),

@@ -68,7 +68,8 @@ module.exports = (ctx) => {
         .filter((c) => occursOn(c, day) && mine.includes(c.session_id) && theirs.includes(c.session_id))
         .map((c) => ({ id: c.id, session_id: c.session_id, session_name: c.session_name, org_name: c.session_name, title: c.title, start_time: c.start_time, end_time: c.end_time }));
       // walk_in without a class (a run queued on a tablet that was offline): their church's class tonight, else the first one.
-      const walkIn = !req.body.walk_in ? null : classId ? todays.find((c) => c.id === classId) : todays[0];
+      // A class picked on the tablet that isn't in this person's session (e.g. a queued offline entry) falls back to their own class tonight.
+      const walkIn = !req.body.walk_in ? null : (classId && todays.find((c) => c.id === classId)) || todays[0];
       if (!walkIn) {
         if (!todays.length) throw new ApiError(409, `There is no class today in a session ${p.name} is in, so runs can't be recorded. The instructor sets classes under Sessions, and adds churches to the session.`, { code: 'no_class', classes: [] });
         throw new ApiError(409, `${p.name} is not signed up for tonight's class. Sign them up first.`, { code: 'needs_signup', classes: todays });

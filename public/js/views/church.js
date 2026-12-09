@@ -64,8 +64,8 @@ async function scores(area, org) {
     const data = await A.get(`/board?org=${org.id}&sort=${sort}&dir=${dir}${session ? '&session=' + session : ''}`);
     session = String(data.session);
     csv.href = `/api/board.csv?org=${org.id}&session=${session}`;
-    sessionSlot.replaceChildren(sessionPicker(data, (v) => { session = v; load(); }),
-      data.session !== 'all' ? h('a', { class: 'small', href: '#/board' }, 'See everyone in this session') : null);
+    sessionSlot.replaceChildren(...[sessionPicker(data, (v) => { session = v; load(); }),
+      data.session !== 'all' ? h('a', { class: 'small', href: '#/board' }, 'See everyone in this session') : null].filter(Boolean));
     clear(wrap).append(boardTable(data, { sort, dir, orgId: org.id, orgGoalsEditable: true, nameLink: (r) => '#/person/' + r.id, onChange: load, onSort: (k) => { if (sort === k) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = k; dir = 'asc'; } load(); } }));
   }
   await load();

@@ -54,8 +54,10 @@ function testSession(db) {
 function signUpToday(s, personId) {
   const db = s.db;
   const p = db.prepare('SELECT org_id FROM people WHERE id=?').get(personId); if (!p) return null;
-  const sid = testSession(db);
-  if (p.org_id) db.prepare('INSERT OR IGNORE INTO session_orgs (session_id,org_id) VALUES (?,?)').run(sid, p.org_id);
+  // Use the newest session they are already in; otherwise put them in a "Test session".
+  const theirs = require('../src/realm').personSessionIds(db, personId);
+  const sid = theirs.length ? db.prepare(`SELECT id FROM training_sessions WHERE id IN (${theirs.join(',')}) ORDER BY id DESC`).get().id : testSession(db);
+  if (theirs.length) { /* already in it */ } else if (p.org_id) db.prepare('INSERT OR IGNORE INTO session_orgs (session_id,org_id) VALUES (?,?)').run(sid, p.org_id);
   else db.prepare('INSERT OR IGNORE INTO session_people (session_id,person_id) VALUES (?,?)').run(sid, personId);
   const d = new Date(), ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const c = db.prepare("SELECT id FROM classes WHERE session_id=? AND on_date=? AND title='Test class'").get(sid, ymd)

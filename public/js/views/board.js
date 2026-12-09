@@ -9,7 +9,7 @@ const SUBTITLE = { ro_attend: 'attended', ro_target: 'on target / A-zone', a2: '
  */
 export function boardTable(data, opts = {}) {
   const { items, rows, summary } = data;
-  const showCwp = rows.some((r) => r.cwp_exp !== undefined);
+  const showCwp = !opts.hidePermits && rows.some((r) => r.cwp_exp !== undefined);
   const showOrg = data.scope.type === 'team';
   const q = (opts.search || '').trim().toLowerCase();
   const shown = q ? rows.filter((r) => r.name.toLowerCase().includes(q) || (r.org_name || '').toLowerCase().includes(q)) : rows;
@@ -103,7 +103,7 @@ export async function kioskBoard(el, params = []) {
   const load = async () => {
     const data = await A.get(`/board?sort=${encodeURIComponent(sort)}&dir=${dir}${session ? '&session=' + session : ''}`);
     clear(wrap).append(h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:.5rem' }, h('h1', { style: 'margin:0' }, `${data.sessionName || ''} \u00B7 ${data.programName}`), h('span', { class: 'muted' }, 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))),
-      boardTable(data, { sort, dir, onSort: async (k) => { if (sort === k) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = k; dir = 'asc'; } await load(); } }), h('div', { style: 'margin-top:.5rem' }, legend()));
+      boardTable(data, { sort, dir, hidePermits: true, onSort: async (k) => { if (sort === k) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = k; dir = 'asc'; } await load(); } }), h('div', { style: 'margin-top:.5rem' }, legend()));
   };
   await load();
   const t = setInterval(() => { if (!wrap.isConnected) { clearInterval(t); return; } load().catch(() => {}); }, 60000);
@@ -147,12 +147,12 @@ export async function teamBoard(el) {
     const churches = [...new Set(data.rows.map((r) => r.org_name || 'Independent'))].sort();
     if (churchFilter && !churches.includes(churchFilter)) churchFilter = '';
     const seg = (val, label) => h('button', { class: 'btn small ' + (scope === val ? '' : 'secondary'), 'aria-pressed': String(scope === val), onclick: async () => { scope = val; churchFilter = ''; await load(); } }, label);
-    controls.replaceChildren(h('div', { class: 'grow' }, title, sub),
+    controls.replaceChildren(...[h('div', { class: 'grow' }, title, sub),
       mine ? h('div', { class: 'row', role: 'group', 'aria-label': 'Whose scores', style: 'gap:.3rem' }, seg('mine', 'My church'), seg('all', 'Everyone in session')) : null,
       h('div', { style: 'width:13rem' }, h('input', { type: 'search', placeholder: 'Search name or church', 'aria-label': 'Search', value: search, oninput: debounce((e) => { search = e.target.value; draw(); }, 150) })),
       scope === 'all' && churches.length > 1 ? h('div', { style: 'width:12rem' }, h('select', { 'aria-label': 'Filter by church', onchange: (e) => { churchFilter = e.target.value; draw(); } }, h('option', { value: '' }, 'All churches'), churches.map((c) => h('option', { value: c, selected: c === churchFilter }, c)))) : null,
       sessionPicker(data, async (v) => { session = v; await load(); }),
-      h('button', { class: 'btn secondary', onclick: () => { location.href = '/api/board.csv?' + query(); } }, 'Export CSV'), h('button', { class: 'btn secondary', onclick: () => window.print() }, 'Print'), h('a', { class: 'btn secondary', href: '#/kiosk/' + session }, 'TV mode'));
+      h('button', { class: 'btn secondary', onclick: () => { location.href = '/api/board.csv?' + query(); } }, 'Export CSV'), h('button', { class: 'btn secondary', onclick: () => window.print() }, 'Print'), h('a', { class: 'btn secondary', href: '#/kiosk/' + session }, 'TV mode')].filter(Boolean));
     draw();
   }
   el.append(controls, area, h('div', { style: 'margin-top:.6rem' }, legend()));

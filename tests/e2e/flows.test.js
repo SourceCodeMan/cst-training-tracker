@@ -50,15 +50,19 @@ test('new participant: sign up with a church code, see empty progress, then see 
   noErrors(page);
 });
 
-test('participant cannot open the team board or admin when the board is private', async () => {
+test('participant sees only their session on the board, and cannot open admin', async () => {
   const page = await tabletPage(e2e);
   await signIn(page, e2e, 'tess@example.test', 'a-good-password');
   const tabs = await page.locator('.tabs a').allInnerTexts();
-  assert.deepEqual(tabs, ['My Scores']);
+  assert.deepEqual(tabs, ['My Scores', 'Team Board']);
   await page.goto2('admin');
   await page.getByText('Admins only').waitFor();
   await page.goto2('board');
-  await page.getByText('only visible to admins').waitFor();
+  await page.getByRole('button', { name: 'Everyone in session' }).tap();
+  await page.locator('.board').waitFor();
+  const text = await page.locator('main').innerText();
+  assert.match(text, /Riverside Chapel/, 'a church in the same session');
+  assert.doesNotMatch(text, /Eastgate Worship/, 'never a church outside it');
 });
 
 test('range entry on a tablet: find shooter, pick course, enter time, steppers, save, appears in session log and board', async () => {
@@ -210,7 +214,7 @@ test('board marks qualified/perfect cells with colour AND a symbol, and shows ea
 test('church admin: scoped to their church, sets a church goal, adds a person with a claim code, removes them', async () => {
   const page = await tabletPage(e2e);
   await signIn(page, e2e, 'church@example.test');
-  assert.deepEqual(await page.locator('.tabs a').allInnerTexts(), ['My Church']);
+  assert.deepEqual(await page.locator('.tabs a').allInnerTexts(), ['Team Board', 'My Church']);
   await page.getByRole('heading', { name: 'Riverside Chapel' }).waitFor();
   await page.locator('table.board').waitFor();
   const names = await page.locator('table.board tbody td.name').allInnerTexts();
@@ -250,7 +254,7 @@ test('participant sees their church goal on their own card', async () => {
   assert.equal(await noHorizontalScroll(page), true);
 });
 
-test('every admin tab loads without errors; settings change board visibility for participants', async () => {
+test('every admin tab loads without errors', async () => {
   const page = await tabletPage(e2e);
   await signIn(page, e2e, 'admin@example.test');
   for (const tab of ['people', 'churches', 'users', 'courses', 'import', 'settings', 'billing', 'activity']) {
@@ -263,12 +267,8 @@ test('every admin tab loads without errors; settings change board visibility for
     if (tab === 'courses') await shot(page, '12-admin-courses');
   }
   await page.goto2('admin/settings');
-  await page.getByRole('radio').nth(1).check();
   await page.getByRole('button', { name: 'Save settings' }).tap();
   await page.getByText('Settings saved').waitFor();
-  const p2 = await tabletPage(e2e);
-  await signIn(p2, e2e, 'tess@example.test', 'a-good-password');
-  assert.ok((await p2.locator('.tabs a').allInnerTexts()).includes('Team Board'), 'participants now see the board tab');
   noErrors(page);
 });
 
