@@ -24,7 +24,7 @@ export function homePage(el) {
     h('section', { class: 'mk-hero art' },
       h('p', { class: 'mk-kicker' }, 'For instructors, businesses and safety teams'),
       h('h1', null, 'Run range day without the clipboard.'),
-      h('p', { class: 'mk-lead' }, 'Schedule classes, check shooters in, score every run on a tablet, and see everyone’s progress on one board. Built for the instructors who run these courses and the businesses, agencies, churches and teams who send people to them.'),
+      h('p', { class: 'mk-lead' }, 'Schedule classes, check shooters in, score every run on a tablet, and keep sessions, scores and renewals easy to find. Built for the instructors who run these courses and the businesses, agencies, churches and teams who send people to them.'),
       h('div', { class: 'row mk-ctas' }, start(), cta('See pricing', '#/pricing', true), !signedIn() && cta('Sign in', '#/login', true))),
 
     h('section', null, h('h2', null, 'How it works'),
@@ -37,10 +37,10 @@ export function homePage(el) {
     h('section', null, h('h2', null, 'Something for everyone on the team'),
       h('div', { class: 'mk-grid' },
         role('Instructors', ['Your own sessions, with every organization and shooter in them', 'Classes, staff and range officers you choose', 'One board for everyone in the session, or one organization at a time']),
-        role('Shooters', ['Your best score on every course', 'Personal and team goals', 'Sign up and check in for class from your phone']),
+        role('Shooters', ['Your own training history and what’s due next', 'Your best score on every course', 'Personal and team goals', 'Sign up and check in for class from your phone']),
         role('Team leaders', ['Your team’s scoreboard, ready to print or export', 'Roster, join code and co-leaders', 'Class schedule and attendance', 'Your logo on every page']),
         role('Range officers', ['Today’s check-ins, in shooting order', 'Sort by sign-up, team, last name or course', 'Fast tablet scoring that works offline']),
-        role('Program admins', ['Several instructors and organizations in one place', 'Courses and qualification standards you set', 'Roster, PractiScore and results imports', 'Activity log and user feedback']))),
+        role('Program admins', ['What’s on file, what needs updating and who needs a follow-up', 'Several instructors and organizations in one place', 'Courses and qualification standards you set', 'Roster, PractiScore and results imports', 'Activity log and user feedback']))),
 
     h('section', { class: 'mk-band' }, h('h2', null, 'Private by default'),
       h('p', null, 'Scores are only visible to your own program. Permit expiration dates are only seen by the person, their team leaders and program admins. You can export your data at any time.')),
