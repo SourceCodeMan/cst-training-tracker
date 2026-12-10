@@ -33,11 +33,18 @@ function configFromEnv(env = process.env) {
 function makeStripe(cfg = configFromEnv(), fetchImpl = globalThis.fetch) {
   const key = cfg.secretKey || '';
   const live = key.startsWith('sk_live_') || key.startsWith('rk_live_');
+  const prices = cfg.prices || {};
+  const tiers = Object.keys(TIERS).filter((t) => /^price_\S+$/.test(prices[t] || ''));
+  const test = key.startsWith('sk_test_') || key.startsWith('rk_test_');
   const problem = !key ? 'Stripe is not set up (no STRIPE_SECRET_KEY).'
-    : live && !cfg.allowLive ? 'A live Stripe key was given but live mode is not allowed. Use a test key (sk_test_...).'
-      : null;
+    : !live && !test ? 'Stripe requires a server-side test or live API key.'
+    : live && !cfg.allowLive ? 'A live Stripe key was given but live mode is not allowed. Use a test key.'
+    : !/^whsec_\S+$/.test(cfg.webhookSecret || '') ? 'Stripe requires a webhook signing secret.'
+    : !tiers.length ? 'Stripe requires at least one recurring price ID.'
+    : new Set(tiers.map((t) => prices[t])).size !== tiers.length ? 'Stripe plan price IDs must be distinct.'
+    : null;
   const enabled = !problem;
-  const tierForPrice = (priceId) => Object.keys(cfg.prices).find((t) => cfg.prices[t] && cfg.prices[t] === priceId) || null;
+  const tierForPrice = (priceId) => tiers.find((t) => prices[t] === priceId) || null;
 
   /** POST/GET to Stripe with form encoding (what Stripe's API takes). */
   async function call(method, path, params) {
@@ -53,11 +60,11 @@ function makeStripe(cfg = configFromEnv(), fetchImpl = globalThis.fetch) {
   }
 
   return {
-    enabled, live, problem, tiers: Object.keys(TIERS).filter((t) => cfg.prices[t]),
+    enabled, live, problem, tiers: enabled ? tiers : [],
     tierForPrice, planForTier: (t) => TIERS[t] || null,
     /** Hosted Checkout for a church's subscription. Returns { id, url }. */
     checkout({ orgId, tier, customerId, email, successUrl, cancelUrl }) {
-      const price = cfg.prices[tier]; if (!price) throw new Error('No Stripe price set for ' + tier);
+      const price = tiers.includes(tier) && prices[tier]; if (!price) throw new Error('No Stripe price set for ' + tier);
       return call('POST', '/checkout/sessions', {
         mode: 'subscription', success_url: successUrl, cancel_url: cancelUrl,
         client_reference_id: `org:${orgId}`, line_items: [{ price, quantity: 1 }],

@@ -5,6 +5,7 @@ const { requireUser, isOrgAdmin } = require('../auth');
 const { bad, forbidden, notFound, toId, str, audit } = require('../http');
 const billing = require('../billing');
 const { mapStatus } = require('../stripe');
+const { tx } = require('../db');
 
 /** POST /api/stripe/webhook: mounted before express.json, because the signature covers the raw bytes. */
 function webhook(ctx) {
@@ -13,10 +14,13 @@ function webhook(ctx) {
     if (!stripe.enabled) return res.status(404).json({ error: 'Billing is not switched on' });
     let event;
     try { event = stripe.verify(req.body.toString('utf8'), req.headers['stripe-signature']); } catch (e) { return res.status(400).json({ error: 'Bad signature: ' + e.message }); }
-    if (db.prepare('SELECT 1 FROM stripe_events WHERE id=?').get(event.id)) return res.json({ received: true, duplicate: true });
-    db.prepare('INSERT INTO stripe_events (id,type) VALUES (?,?)').run(event.id, event.type);
-    applyEvent(db, stripe, event);
-    res.json({ received: true });
+    const applied = tx(db, () => {
+      const result = db.prepare('INSERT INTO stripe_events (id,type) VALUES (?,?) ON CONFLICT(id) DO NOTHING').run(event.id, event.type);
+      if (!result.changes) return false;
+      applyEvent(db, stripe, event);
+      return true;
+    });
+    res.json(applied ? { received: true } : { received: true, duplicate: true });
   }];
 }
 

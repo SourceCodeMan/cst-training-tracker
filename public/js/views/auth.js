@@ -19,7 +19,7 @@ export function login(el) {
     field('Password', 'password', { type: 'password', autocomplete: 'current-password', required: true })], 'Sign in',
   async (v) => { await A.post('/auth/login', v); await refreshMe(); navigate('#/'); },
   [h('p', { class: 'muted', style: 'margin-top:1rem' }, 'New here? ', h('a', { href: '#/signup' }, 'Create an account'), '.'),
-    h('p', { class: 'muted small' }, 'Forgot your password? Ask your organization leader or the program admin for a reset link.')]));
+    h('p', { class: 'muted small' }, 'Forgot your password? Ask the program admin for a reset link.')]));
 }
 
 const ROLES = [

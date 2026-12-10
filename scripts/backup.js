@@ -7,10 +7,15 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const dataDir = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const outDir = process.env.BACKUP_DIR || path.join(__dirname, '..', 'backups');
-fs.mkdirSync(outDir, { recursive: true });
+const source = path.join(dataDir, 'cst.db');
 const stamp = new Date().toISOString().slice(0, 16).replace('T', '-').replace(':', '');
 const out = path.join(outDir, `cst-${stamp}.db`);
-const db = new DatabaseSync(path.join(dataDir, 'cst.db'));
-db.prepare('VACUUM INTO ?').run(out);
-db.close();
+// Opening read-only refuses to create a database if the source is missing.
+const db = new DatabaseSync(source, { readOnly: true });
+try {
+  fs.mkdirSync(outDir, { recursive: true });
+  db.prepare('VACUUM INTO ?').run(out);
+} finally {
+  db.close();
+}
 console.log('Backup written to', out);

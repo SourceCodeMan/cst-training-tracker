@@ -23,17 +23,10 @@ const views = {
   disclaimer: () => import('./views/legal.js').then((m) => m.disclaimerPage),
 };
 
-const ME_KEY = 'cst_me_v1';
+// Clean up identity records saved by the previous offline shell.
+try { localStorage.removeItem('cst_me_v1'); } catch { /* storage may be unavailable */ }
 export async function refreshMe() {
-  let r;
-  try { r = await A.get('/auth/me'); localStorage.setItem(ME_KEY, JSON.stringify(r)); }
-  catch (e) {
-    // Offline: carry on as the last signed-in user so the range page still opens.
-    if (!e.offline) throw e;
-    r = JSON.parse(localStorage.getItem(ME_KEY) || 'null');
-    if (!r) throw e;
-    state.offline = true;
-  }
+  const r = await A.get('/auth/me');
   state.me = r.user; state.programName = r.programName || state.programName;
   document.title = state.programName;
 }
@@ -84,7 +77,7 @@ function accountDialog() {
     h('label', { class: 'field' }, h('span', null, 'New password (8+ characters)'), nxt), err,
     h('details', { style: 'margin-top:1rem' }, h('summary', { class: 'muted', style: 'min-height:44px;display:flex;align-items:center;cursor:pointer' }, 'Delete my account'),
       h('p', { class: 'small muted' }, 'This removes your login. Your training records stay with the program so your organization keeps its history.'),
-      h('div', { class: 'row' }, delPw, h('button', { class: 'btn danger', onclick: async () => { try { await A.post('/auth/delete-account', { password: delPw.value }); localStorage.removeItem(ME_KEY); location.hash = '#/login'; location.reload(); } catch (e) { err.textContent = e.message; } } }, 'Delete'))));
+      h('div', { class: 'row' }, delPw, h('button', { class: 'btn danger', onclick: async () => { try { await A.post('/auth/delete-account', { password: delPw.value }); location.hash = '#/login'; location.reload(); } catch (e) { err.textContent = e.message; } } }, 'Delete'))));
   modal('Account', body, { actions: (close) => [h('button', { class: 'btn secondary', onclick: close }, 'Close'),
     h('button', { class: 'btn', onclick: async () => { err.textContent = ''; try { await A.post('/auth/password', { current: cur.value, next: nxt.value }); toast('Password changed'); close(); } catch (e) { err.textContent = e.message; } } }, 'Change password')] });
 }
@@ -141,11 +134,13 @@ function shell(route) {
 }
 
 async function signOut() {
-  try { await A.post('/auth/logout'); } catch { /* offline: still clear local state */ }
-  localStorage.removeItem(ME_KEY);
-  if (window.caches) for (const k of await caches.keys()) await caches.delete(k); // don't leave data on a shared tablet
+  try {
+    await A.post('/auth/logout');
+  } catch (e) {
+    toast(e.offline ? 'Reconnect to finish signing out of this device.' : 'Could not sign out. Try again.', true);
+    return;
+  }
   state.me = null;
-  try { await refreshMe(); } catch { /* ignore */ }
   navigate('#/login');
 }
 
@@ -182,16 +177,15 @@ window.addEventListener('hashchange', render);
 (async () => { try { await refreshMe(); } catch { /* offline: show login */ } render(); })();
 function updateBanner() {
   const b = document.getElementById('offline-banner');
-  if (b) b.hidden = !(state.offline || globalThis.cstOffline || !navigator.onLine);
+  if (b) b.hidden = navigator.onLine;
 }
 // Connection changes only flip the banner. Re-drawing the page here would wipe a score half-typed at the range.
 window.addEventListener('offline', updateBanner);
 window.addEventListener('online', () => {
-  const wasStale = state.offline || globalThis.cstOffline;
-  state.offline = false; globalThis.cstOffline = false; updateBanner();
+  updateBanner();
   const route = location.hash.replace(/^#\/?/, '').split('/')[0];
-  // Range Entry syncs its own queue; other screens reload so cached data is replaced with live data.
-  if (wasStale && route !== 'range') refreshMe().then(render).catch(() => {});
+  // Do not discard unsaved input on the range page when the connection returns.
+  if (route !== 'range') refreshMe().then(render).catch(() => {});
   else refreshMe().catch(() => {});
 });
 

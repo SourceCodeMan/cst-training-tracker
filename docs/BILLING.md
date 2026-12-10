@@ -1,6 +1,6 @@
 # Billing
 
-Prices are $0 for now and nothing is charged. Stripe is wired in **test mode** so it can be switched on once prices are decided.
+Public prices are not finalized. Checkout stays off without a server-side Stripe key, webhook signing secret, and at least one configured recurring price ID. Leave those unset on a deployed instance until the prices and rollout are approved. Local automated billing tests do not connect to Stripe.
 
 ## How it works
 - An organization leader opens **My Organization > Organization settings > Plan** and picks Starter (up to 25), Team (up to 100) or Program (unlimited).
