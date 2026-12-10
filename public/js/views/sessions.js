@@ -22,7 +22,7 @@ async function sessionList(el) {
   const starts = h('input', { type: 'date', 'aria-label': 'Starts' }), ends = h('input', { type: 'date', 'aria-label': 'Ends' });
   const err = h('div', { class: 'error', role: 'alert' });
   el.append(h('div', { class: 'row', style: 'margin-bottom:.4rem' }, h('h1', { style: 'margin:0' }, 'Sessions'), me.business_name ? h('span', { class: 'badge' }, me.business_name) : null),
-    h('p', { class: 'muted' }, 'Each session is one course of classes. Add the churches (and any individuals) taking it. They see everyone in the session and no one outside it. You see everything in every session you run.'),
+    h('p', { class: 'muted' }, 'Each session is one course of classes. Add the organizations (and any individuals) taking it. They see everyone in the session and no one outside it. You see everything in every session you run.'),
     h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, 'Your sessions'),
       mine.length ? h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Session', 'Instructor', 'Dates', ''].map((t) => h('th', null, t)))),
         h('tbody', null, mine.map((x) => h('tr', null, h('td', null, h('a', { href: '#/sessions/' + x.id }, h('strong', null, x.name)), x.archived ? h('span', { class: 'badge', style: 'margin-left:.4rem' }, 'ended') : ''),
@@ -34,7 +34,7 @@ async function sessionList(el) {
       h('div', { class: 'row' }, h('label', { class: 'field' }, h('span', null, 'Starts (optional)'), starts), h('label', { class: 'field' }, h('span', null, 'Ends (optional)'), ends)), err,
       h('button', { class: 'btn', onclick: async () => {
         err.textContent = '';
-        try { const r = await A.post('/sessions', { name: name.value, starts_on: starts.value, ends_on: ends.value }); await refreshMe(); toast('Session created. Now add churches to it.'); location.hash = '#/sessions/' + r.id; } catch (e) { err.textContent = e.message; }
+        try { const r = await A.post('/sessions', { name: name.value, starts_on: starts.value, ends_on: ends.value }); await refreshMe(); toast('Session created. Now add organizations to it.'); location.hash = '#/sessions/' + r.id; } catch (e) { err.textContent = e.message; }
       } }, 'Create session')));
   if (me.roles.instructor && !me.roles.admin) el.append(await delegatesCard());
 }
@@ -68,7 +68,7 @@ async function sessionDetail(el, id) {
   // Code: a shortcut for churches and shooters to join without the instructor adding them.
   const codeEl = h('strong', { style: 'font-size:1.5rem;letter-spacing:.12em' }, s.code);
   el.append(h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, 'Session code'),
-    h('p', { class: 'muted' }, 'Optional. A church leader can enter this on their church’s Sessions tab (or a shooter on their own page) to join, instead of you adding them.'),
+    h('p', { class: 'muted' }, 'Optional. An organization leader can enter this on their organization’s Sessions tab (or a shooter on their own page) to join, instead of you adding them.'),
     h('div', { class: 'row' }, codeEl, h('button', { class: 'btn secondary', onclick: async () => {
       if (await confirmDialog('Make a new code? The old one stops working. Anyone already in the session stays in.', 'New code')) { const r = await A.post(`/sessions/${id}/rotate-code`); codeEl.textContent = r.code; toast('New code made'); }
     } }, 'New code'))));
@@ -77,28 +77,28 @@ async function sessionDetail(el, id) {
 }
 
 function churchesCard(id, d, act) {
-  const q = h('input', { type: 'search', placeholder: 'Search churches by name', 'aria-label': 'Search churches', style: 'flex:1' });
+  const q = h('input', { type: 'search', placeholder: 'Search organizations by name', 'aria-label': 'Search organizations', style: 'flex:1' });
   const hits = h('div');
   const search = async () => {
     const { orgs } = await A.get(`/sessions/${id}/org-search?q=${encodeURIComponent(q.value)}`);
     hits.replaceChildren(orgs.length ? h('ul', { class: 'plain-list' }, orgs.map((o) => h('li', { class: 'row', style: 'justify-content:space-between;padding:.25rem 0' }, o.name,
       h('button', { class: 'btn small', 'aria-label': `Add ${o.name}`, onclick: act(() => A.post(`/sessions/${id}/orgs`, { org_id: o.id }), `${o.name} added`) }, 'Add'))))
-      : h('p', { class: 'muted small' }, 'No match. The church’s leader needs to create an account and set up the church first.'));
+      : h('p', { class: 'muted small' }, 'No match. The organization’s leader needs to create an account and set up the organization first.'));
   };
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') search().catch((er) => toast(er.message, true)); });
-  return h('div', { class: 'card', style: 'margin-top:1rem' }, h('h3', { style: 'margin-top:0' }, `Churches and teams (${d.orgs.length})`),
-    d.orgs.length ? h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Church', 'People', ''].map((t) => h('th', null, t)))),
+  return h('div', { class: 'card', style: 'margin-top:1rem' }, h('h3', { style: 'margin-top:0' }, `Organizations and teams (${d.orgs.length})`),
+    d.orgs.length ? h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Organization', 'People', ''].map((t) => h('th', null, t)))),
       h('tbody', null, d.orgs.map((o) => h('tr', null, h('td', null, h('strong', null, o.name)), h('td', null, String(o.people ?? '')),
         h('td', { class: 'right' }, h('button', { class: 'btn danger small', 'aria-label': `Remove ${o.name}`, onclick: async () => {
           if (await confirmDialog(`Take ${o.name} out of this session? Scores already shot stay in its history.`, 'Remove')) await act(() => A.del(`/sessions/${id}/orgs/${o.id}`), 'Removed')();
-        } }, 'Remove')))))) : h('p', null, 'No churches yet. Find one below and add it.'),
+        } }, 'Remove')))))) : h('p', null, 'No organizations yet. Find one below and add it.'),
     h('div', { class: 'row', style: 'margin-top:.6rem' }, q, h('button', { class: 'btn secondary', onclick: () => search().catch((e) => toast(e.message, true)) }, 'Find')), hits);
 }
 
 function peopleCard(id, d, act) {
   const email = h('input', { type: 'email', placeholder: 'Their account email', 'aria-label': 'Individual’s email', style: 'flex:1' });
   return h('div', { class: 'card', style: 'margin-top:1rem' }, h('h3', { style: 'margin-top:0' }, `Individuals (${d.people.length})`),
-    h('p', { class: 'muted' }, 'Shooters taking the session on their own, without a church. People in an added church are already in.'),
+    h('p', { class: 'muted' }, 'Shooters taking the session on their own, without an organization. People in an added organization are already in.'),
     d.people.length ? h('table', { class: 'plain' }, h('tbody', null, d.people.map((p) => h('tr', null, h('td', null, h('a', { href: '#/person/' + p.id }, p.name)), h('td', { class: 'muted' }, p.org_name || 'Independent'),
       h('td', { class: 'right' }, h('button', { class: 'btn danger small', 'aria-label': `Remove ${p.name}`, onclick: act(() => A.del(`/sessions/${id}/people/${p.id}`), 'Removed') }, 'Remove')))))) : null,
     h('div', { class: 'row', style: 'margin-top:.5rem' }, email, h('button', { class: 'btn secondary', onclick: act(() => A.post(`/sessions/${id}/people`, { email: email.value }), 'Added') }, 'Add by email')));

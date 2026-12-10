@@ -5,10 +5,10 @@
 | Layer | Where | What it protects |
 |---|---|---|
 | Unit | `tests/unit` | Scoring math (final = raw + 3s/procedural + 1s/point down), best-of selection, qualified/perfect colouring, goal logic, sorting (blanks last), CWP expiry status, CSV and `.psc` parsing (incl. PractiScore date formats), name matching, **database upgrades from every older schema version keep data**, backup script |
-| API | `tests/api` | Sign-up/login/sessions, rate limiting, CSRF rules, **the full permission matrix** (participant vs church admin vs admin vs anonymous), board visibility modes, permit-date privacy, imports (idempotent), merge, billing seat limits, feedback, range-officer role, reset links (single use, expiry), join by code, account deletion, seasons, purge of expired sessions |
-| End-to-end | `tests/e2e` | Real Chromium at iPad size (landscape + portrait, touch): sign-up, range-day entry, **offline queue and auto-sync**, board sorting/filtering, church goals, admin tabs, imports, XSS, touch-target size (>= 44px), no horizontal page scroll, TV mode, service-worker offline banner |
+| API | `tests/api` | Sign-up/login/sessions, rate limiting, CSRF rules, **the full permission matrix** (participant vs organization admin vs admin vs anonymous), board visibility modes, permit-date privacy, imports (idempotent), merge, billing seat limits, feedback, range-officer role, reset links (single use, expiry), join by code, account deletion, seasons, purge of expired sessions |
+| End-to-end | `tests/e2e` | Real Chromium at iPad size (landscape + portrait, touch): sign-up, range-day entry, **offline queue and auto-sync**, board sorting/filtering, organization goals, admin tabs, imports, XSS, touch-target size (>= 44px), no horizontal page scroll, TV mode, service-worker offline banner |
 | Accessibility | `tests/e2e/a11y.test.js` | axe-core scan of every screen as each role; fails on any serious/critical issue (contrast, labels, names) |
-| End-user journeys | `tests/e2e/journeys.test.js` | 8 persona stories (range officer on range day, new shooter, church leader, program admin, forgotten password, TV in the lobby…). Each step is a captioned screenshot; `npm run test:uat` builds `test-results/uat-report.html` |
+| End-user journeys | `tests/e2e/journeys.test.js` | 8 persona stories (range officer on range day, new shooter, organization leader, program admin, forgotten password, TV in the lobby…). Each step is a captioned screenshot; `npm run test:uat` builds `test-results/uat-report.html` |
 
 Rules of thumb:
 - **Every bug gets a test first.** Several tests in the suite exist because of a bug found while building (e.g. login limiter counting successes, stale view swallowing the sync callback).
@@ -35,9 +35,9 @@ Watch, don't help. Note where they hesitate. Anything that takes more than 10 se
 - [ ] After the range officer logs a run, can they find their score? Can they say what their best A2 is?
 - [ ] Set a goal. Do they understand "4.50s to go"?
 
-**C. Church leader (`church@example.test`)**
+**C. Organization leader (`church@example.test`)**
 - [ ] Find their people's scores. Is it clear who is qualified / who isn't there yet?
-- [ ] Set a church goal for A2 and say how many people are meeting it.
+- [ ] Set an organization goal for A2 and say how many people are meeting it.
 - [ ] Add a new person and hand them their personal code.
 
 **D. Program admin**

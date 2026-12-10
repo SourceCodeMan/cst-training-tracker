@@ -62,7 +62,7 @@ function navItems() {
   if (me.roles.participant) items.push(['me', 'My Scores']);
   if (runsSessions(me)) items.push(['sessions', 'Sessions']);
   if (me.boardVisible) items.push(['board', 'Team Board']);
-  if (me.roles.orgAdminOf.length) items.push(['church/' + me.roles.orgAdminOf[0].id, me.roles.orgAdminOf.length > 1 ? 'My Churches' : 'My Church']);
+  if (me.roles.orgAdminOf.length) items.push(['church/' + me.roles.orgAdminOf[0].id, me.roles.orgAdminOf.length > 1 ? 'My Organizations' : 'My Organization']);
   if (me.roles.admin || me.roles.scorer) items.push(['range', 'Range Entry']);
   if (me.roles.admin) items.push(['admin', 'Admin']);
   return items;
@@ -75,15 +75,15 @@ function accountDialog() {
   const delPw = h('input', { type: 'password', placeholder: 'Your password', 'aria-label': 'Password to confirm deletion', style: 'flex:1' });
   const body = h('div', null,
     h('p', { class: 'muted' }, `${me.name} — ${me.email}`),
-    h('p', null, [me.roles.participant && h('span', { class: 'badge' }, 'Participant'), ' ', me.roles.orgAdminOf.length > 0 && h('span', { class: 'badge' }, 'Church admin'), ' ', runsSessions(me) && h('span', { class: 'badge' }, 'Instructor'), ' ', me.roles.scorer && !runsSessions(me) && h('span', { class: 'badge' }, 'Range officer'), ' ', me.roles.admin && h('span', { class: 'badge' }, 'Admin')]),
+    h('p', null, [me.roles.participant && h('span', { class: 'badge' }, 'Participant'), ' ', me.roles.orgAdminOf.length > 0 && h('span', { class: 'badge' }, 'Organization admin'), ' ', runsSessions(me) && h('span', { class: 'badge' }, 'Instructor'), ' ', me.roles.scorer && !runsSessions(me) && h('span', { class: 'badge' }, 'Range officer'), ' ', me.roles.admin && h('span', { class: 'badge' }, 'Admin')]),
     !me.roles.participant && h('button', { class: 'btn secondary', onclick: async () => { await A.post('/auth/participant'); await refreshMe(); toast('You now have a My Scores page'); document.querySelector('.modal-bg')?.remove(); navigate('#/me'); } }, 'Add me as a participant'),
-    me.roles.participant && !me.person.org && h('div', { style: 'margin-top:1rem' }, h('h3', null, 'Join your church'), joinRow(() => document.querySelector('.modal-bg')?.remove())),
+    me.roles.participant && !me.person.org && h('div', { style: 'margin-top:1rem' }, h('h3', null, 'Join your organization'), joinRow(() => document.querySelector('.modal-bg')?.remove())),
     rolesCard(me),
     h('h3', { style: 'margin-top:1rem' }, 'Change password'),
     h('label', { class: 'field' }, h('span', null, 'Current password'), cur),
     h('label', { class: 'field' }, h('span', null, 'New password (8+ characters)'), nxt), err,
     h('details', { style: 'margin-top:1rem' }, h('summary', { class: 'muted', style: 'min-height:44px;display:flex;align-items:center;cursor:pointer' }, 'Delete my account'),
-      h('p', { class: 'small muted' }, 'This removes your login. Your training records stay with the program so your church keeps its history.'),
+      h('p', { class: 'small muted' }, 'This removes your login. Your training records stay with the program so your organization keeps its history.'),
       h('div', { class: 'row' }, delPw, h('button', { class: 'btn danger', onclick: async () => { try { await A.post('/auth/delete-account', { password: delPw.value }); localStorage.removeItem(ME_KEY); location.hash = '#/login'; location.reload(); } catch (e) { err.textContent = e.message; } } }, 'Delete'))));
   modal('Account', body, { actions: (close) => [h('button', { class: 'btn secondary', onclick: close }, 'Close'),
     h('button', { class: 'btn', onclick: async () => { err.textContent = ''; try { await A.post('/auth/password', { current: cur.value, next: nxt.value }); toast('Password changed'); close(); } catch (e) { err.textContent = e.message; } } }, 'Change password')] });
@@ -92,16 +92,16 @@ function accountDialog() {
 /** How roles work, and the self-serve ways to get one. */
 function rolesCard(me) {
   const closeAnd = async (msg, hash) => { await refreshMe(); document.querySelector('.modal-bg')?.remove(); toast(msg); navigate(hash); };
-  const orgName = h('input', { placeholder: 'Church or team name', 'aria-label': 'New church or team name', style: 'flex:1' });
+  const orgName = h('input', { placeholder: 'Organization name', 'aria-label': 'New organization name', style: 'flex:1' });
   const biz = h('input', { placeholder: 'Your training business (optional)', 'aria-label': 'Training business name', style: 'flex:1' });
-  return h('details', { class: 'roles-help', style: 'margin-top:1rem' }, h('summary', { style: 'min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600' }, 'Roles: instructor, church leader, shooter'),
+  return h('details', { class: 'roles-help', style: 'margin-top:1rem' }, h('summary', { style: 'min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600' }, 'Roles: instructor, organization leader, shooter'),
     h('ul', { class: 'small', style: 'margin:.3rem 0 .8rem;padding-left:1.1rem' },
-      h('li', null, h('strong', null, 'Instructor: '), 'runs training sessions. Adds churches and individuals to them, sets the classes, sees everyone in their sessions, and can add a delegate and range officers.'),
-      h('li', null, h('strong', null, 'Church or team leader: '), 'sets up the church, adds its people, and sees their scores. Sees other churches only in a session they share.'),
-      h('li', null, h('strong', null, 'Shooter: '), 'free. Joins sessions through their church, or on their own when an instructor adds them.')),
+      h('li', null, h('strong', null, 'Instructor: '), 'runs training sessions. Adds organizations and individuals to them, sets the classes, sees everyone in their sessions, and can add a delegate and range officers.'),
+      h('li', null, h('strong', null, 'Organization leader: '), 'sets up the organization, adds its people, and sees their scores. Sees other organizations only in a session they share.'),
+      h('li', null, h('strong', null, 'Shooter: '), 'free. Joins sessions through their organization, or on their own when an instructor adds them.')),
     h('div', { class: 'row' }, orgName, h('button', { class: 'btn secondary', onclick: async () => {
-      try { const r = await A.post('/auth/start-org', { name: orgName.value }); await closeAnd('Your church is set up. Share the join code with your members.', '#/church/' + r.org_id + '/settings'); } catch (e) { toast(e.message, true); }
-    } }, 'Start a church or team')),
+      try { const r = await A.post('/auth/start-org', { name: orgName.value }); await closeAnd('Your organization is set up. Share the join code with your members.', '#/church/' + r.org_id + '/settings'); } catch (e) { toast(e.message, true); }
+    } }, 'Start an organization')),
     !me.roles.instructor && h('div', { class: 'row', style: 'margin-top:.5rem' }, biz, h('button', { class: 'btn secondary', onclick: async () => {
       try { await A.post('/auth/instructor', { business_name: biz.value }); await closeAnd('You\u2019re an instructor. Create your first session.', '#/sessions'); } catch (e) { toast(e.message, true); }
     } }, 'Become an instructor')));
@@ -109,7 +109,7 @@ function rolesCard(me) {
 
 /** Code box + button that puts the signed-in participant on a church roster. */
 export function joinRow(after) {
-  const code = h('input', { placeholder: 'Church join code', 'aria-label': 'Church join code', autocapitalize: 'characters', style: 'flex:1' });
+  const code = h('input', { placeholder: 'Organization join code', 'aria-label': 'Organization join code', autocapitalize: 'characters', style: 'flex:1' });
   return h('div', { class: 'row' }, code, h('button', { class: 'btn', onclick: async () => {
     try { await A.post('/auth/join', { code: code.value }); await refreshMe(); toast('You joined ' + state.me.person.org.name); after && after(); render(); } catch (e) { toast(e.message, true); }
   } }, 'Join'));

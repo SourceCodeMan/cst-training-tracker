@@ -7,7 +7,7 @@
 const PLANS = {
   trial: { label: 'Free trial', seatLimit: null },
   free: { label: 'Free', seatLimit: 25 },
-  church: { label: 'Church', seatLimit: 100 },
+  church: { label: 'Team', seatLimit: 100 },
   unlimited: { label: 'Unlimited', seatLimit: null },
 };
 

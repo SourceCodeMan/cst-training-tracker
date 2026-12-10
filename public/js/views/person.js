@@ -7,7 +7,7 @@ import { fmtClock, fmtDay } from '../util.js';
 export async function myScores(el) {
   const me = state.me;
   if (!me.person) {
-    el.append(h('div', { class: 'card' }, h('h1', null, 'No participant profile'), h('p', null, 'You are signed in as a church or program admin and are not on a roster as a shooter.'),
+    el.append(h('div', { class: 'card' }, h('h1', null, 'No participant profile'), h('p', null, 'You are signed in as an organization or program admin and are not on a roster as a shooter.'),
       h('button', { class: 'btn', onclick: async () => { await A.post('/auth/participant'); await refreshMe(); render(); } }, 'Add me as a participant')));
     return;
   }
@@ -41,13 +41,13 @@ async function renderPerson(el, id, { self }) {
     // Where they stand: their church (if any) and the sessions they're in. No church is fine: an instructor can add them on their own.
     const sess = state.me.sessions || [];
     el.append(h('div', { class: 'card where', style: 'margin-bottom:1rem' },
-      h('div', null, h('strong', null, 'Church: '), p.org ? p.org.name : 'none (that’s fine: you can train on your own)'),
+      h('div', null, h('strong', null, 'Organization: '), p.org ? p.org.name : 'none (that’s fine: you can train on your own)'),
       h('div', null, h('strong', null, 'Sessions: '), sess.length ? sess.map((x) => x.name + (x.instructor ? ` (${x.instructor})` : '')).join(', ') : 'not in one yet'),
-      !p.org ? h('details', { style: 'margin-top:.4rem' }, h('summary', { style: 'cursor:pointer;min-height:44px;display:flex;align-items:center' }, 'Have a church join code?'), joinRow()) : null));
+      !p.org ? h('details', { style: 'margin-top:.4rem' }, h('summary', { style: 'cursor:pointer;min-height:44px;display:flex;align-items:center' }, 'Have an organization join code?'), joinRow()) : null));
     if (!sess.length) el.append(noSessionCard());
   }
   el.append(profile); if (cc) el.append(cc);
-  el.append(h('h2', null, `Training progress \u00B7 ${d.session === 'all' ? 'all sessions' : ((d.sessions || []).find((x) => x.id === d.session) || {}).name || ''}`), h('p', { class: 'muted small' }, 'Set your own goal for any course. Your church may also set a church-wide goal.'), cards);
+  el.append(h('h2', null, `Training progress \u00B7 ${d.session === 'all' ? 'all sessions' : ((d.sessions || []).find((x) => x.id === d.session) || {}).name || ''}`), h('p', { class: 'muted small' }, 'Set your own goal for any course. Your organization may also set an organization-wide goal.'), cards);
   // Native append() prints false as text, so add optional parts separately.
   if (!self) el.append(h('p', { style: 'margin-top:1rem' }, h('a', { href: isAdmin ? '#/admin/people' : '#/church' }, '← Back')));
 }
@@ -65,7 +65,7 @@ function itemCard(it, d, personId) {
   }
   if (it.kind !== 'check') card.append(goalRow(it, c, personId));
   if (c.orgGoal) {
-    card.append(h('div', { class: 'small', style: 'margin-top:.4rem' }, `Church goal: ${fmtGoal(it, c.orgGoal)} `, c.orgGoalMet === true ? h('span', { class: 'met' }, '✓ met') : h('span', { class: 'unmet' }, 'not yet')));
+    card.append(h('div', { class: 'small', style: 'margin-top:.4rem' }, `Organization goal: ${fmtGoal(it, c.orgGoal)} `, c.orgGoalMet === true ? h('span', { class: 'met' }, '✓ met') : h('span', { class: 'unmet' }, 'not yet')));
   }
   if (hist.length) card.append(history(it, hist, personId));
   return card;
@@ -104,14 +104,14 @@ function editProfile(p, done) {
   // Shooters pick their own church here (program admins can set anyone's). Church admins editing a member don't get this.
   const canSetChurch = state.me.roles.admin || (state.me.person && state.me.person.id === p.id);
   const curOrg = p.org ? String(p.org.id) : '';
-  const church = canSetChurch && h('select', { 'aria-label': 'Church' }, h('option', { value: '' }, 'Independent (no church)'), p.org && h('option', { value: curOrg, selected: true }, p.org.name));
+  const church = canSetChurch && h('select', { 'aria-label': 'Organization' }, h('option', { value: '' }, 'Independent (no organization)'), p.org && h('option', { value: curOrg, selected: true }, p.org.name));
   // Only the program admin picks from every church. A shooter can leave theirs; joining one takes its join code.
-  if (church && state.me.roles.admin) A.get('/churches').then(({ orgs }) => { church.replaceChildren(h('option', { value: '' }, 'Independent (no church)'), ...orgs.map((o) => h('option', { value: String(o.id), selected: String(o.id) === curOrg }, o.name)),
-    ...(curOrg && !orgs.some((o) => String(o.id) === curOrg) ? [h('option', { value: curOrg, selected: true }, 'Current church (archived)')] : [])); }).catch(() => {});
+  if (church && state.me.roles.admin) A.get('/churches').then(({ orgs }) => { church.replaceChildren(h('option', { value: '' }, 'Independent (no organization)'), ...orgs.map((o) => h('option', { value: String(o.id), selected: String(o.id) === curOrg }, o.name)),
+    ...(curOrg && !orgs.some((o) => String(o.id) === curOrg) ? [h('option', { value: curOrg, selected: true }, 'Current organization (archived)')] : [])); }).catch(() => {});
   import('../util.js').then(({ modal }) => modal('Edit profile', h('div', null,
     h('label', { class: 'field' }, h('span', null, 'Name'), name), h('label', { class: 'field' }, h('span', null, 'Email'), email),
-    church && h('label', { class: 'field' }, h('span', null, 'Church'), church),
-    church && !state.me.roles.admin && h('p', { class: 'muted small' }, 'To join a church, enter its join code on My Scores, or ask its leader to add you by your email.'),
+    church && h('label', { class: 'field' }, h('span', null, 'Organization'), church),
+    church && !state.me.roles.admin && h('p', { class: 'muted small' }, 'To join an organization, enter its join code on My Scores, or ask its leader to add you by your email.'),
     h('label', { class: 'field' }, h('span', null, 'SC CWP expiration'), cwp), err), { actions: (close) => [
     h('button', { class: 'btn secondary', onclick: close }, 'Cancel'),
     h('button', { class: 'btn', onclick: async () => {

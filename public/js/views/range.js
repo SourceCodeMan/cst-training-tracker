@@ -67,12 +67,12 @@ export async function rangePage(el) {
 
   function drawPicker() {
     clear(pickWrap);
-    if (st.church) pickWrap.append(h('div', { class: 'chip', style: 'margin-bottom:.6rem' }, h('span', null, h('span', { class: 'muted small', style: 'font-weight:400' }, 'Church: '), st.church), h('button', { 'aria-label': 'Show all churches', title: 'Show all churches', onclick: () => setChurch(null) }, '✕')));
+    if (st.church) pickWrap.append(h('div', { class: 'chip', style: 'margin-bottom:.6rem' }, h('span', null, h('span', { class: 'muted small', style: 'font-weight:400' }, 'Organization: '), st.church), h('button', { 'aria-label': 'Show all organizations', title: 'Show all organizations', onclick: () => setChurch(null) }, '✕')));
     if (st.person) {
       pickWrap.append(h('div', { class: 'chip' }, h('span', null, st.auto ? h('span', { class: 'muted small', style: 'font-weight:400' }, 'Up next: ') : '', st.person.name, st.person.org_name ? h('span', { class: 'muted small', style: 'font-weight:400' }, ' · ' + st.person.org_name) : ''), h('button', { 'aria-label': 'Change shooter', onclick: () => { st.person = null; st.auto = false; st.q = ''; drawPicker(); drawForm(); document.getElementById('shooter-search')?.focus(); } }, '✕')));
       return;
     }
-    const input = h('input', { id: 'shooter-search', type: 'search', placeholder: 'Type a name or church…', value: st.q, autocomplete: 'off', 'aria-label': 'Find shooter', oninput: debounce((e) => { st.q = e.target.value; drawList(); }, 80) });
+    const input = h('input', { id: 'shooter-search', type: 'search', placeholder: 'Type a name or organization…', value: st.q, autocomplete: 'off', 'aria-label': 'Find shooter', oninput: debounce((e) => { st.q = e.target.value; drawList(); }, 80) });
     const list = h('div', { 'aria-live': 'polite' });
     function drawList() {
       clear(list);
@@ -83,7 +83,7 @@ export async function rangePage(el) {
       const hits = pool.filter((p) => p.name.toLowerCase().includes(q) || (p.org_name || '').toLowerCase().includes(q)).slice(0, 12);
       if (!churches.length && !hits.length) { list.append(h('p', { class: 'muted' }, 'No match. Use “Add new shooter” below.')); return; }
       list.append(h('div', { class: 'picklist' },
-        churches.map((n) => h('button', { type: 'button', class: 'church-pick', onclick: () => setChurch(n) }, h('strong', null, n), h('span', { class: 'muted' }, `Church · ${people.filter((p) => p.org_name === n).length} people`))),
+        churches.map((n) => h('button', { type: 'button', class: 'church-pick', onclick: () => setChurch(n) }, h('strong', null, n), h('span', { class: 'muted' }, `Organization · ${people.filter((p) => p.org_name === n).length} people`))),
         hits.map((p) => h('button', { type: 'button', onclick: () => choose(p) }, h('strong', null, p.name), h('span', { class: 'muted' }, p.org_name || 'Independent')))));
     }
     pickWrap.append(input, list, h('button', { class: 'btn secondary small', style: 'margin-top:.6rem', onclick: addShooter }, '+ Add new shooter'));
@@ -92,9 +92,9 @@ export async function rangePage(el) {
   function choose(p, auto = false) { st.person = p; st.auto = auto; st.gun = p.gun || ''; st.sights = normSights(p.sights); drawPicker(); drawForm(); document.getElementById('raw-time')?.focus(); }
 
   function addShooter() {
-    const name = h('input', { placeholder: 'Full name', 'aria-label': 'Full name' }), church = h('select', { 'aria-label': 'Church' }, h('option', { value: '' }, 'Independent'), orgs.map((o) => h('option', { value: o.id }, o.name)));
+    const name = h('input', { placeholder: 'Full name', 'aria-label': 'Full name' }), church = h('select', { 'aria-label': 'Organization' }, h('option', { value: '' }, 'Independent'), orgs.map((o) => h('option', { value: o.id }, o.name)));
     const err = h('div', { class: 'error', role: 'alert' });
-    modal('Add new shooter', h('div', null, h('label', { class: 'field' }, h('span', null, 'Name'), name), h('label', { class: 'field' }, h('span', null, 'Church'), church), err), { actions: (close) => [
+    modal('Add new shooter', h('div', null, h('label', { class: 'field' }, h('span', null, 'Name'), name), h('label', { class: 'field' }, h('span', null, 'Organization'), church), err), { actions: (close) => [
       h('button', { class: 'btn secondary', onclick: close }, 'Cancel'),
       h('button', { class: 'btn', onclick: async () => { try { const { state } = await import('../main.js'); const sid = (state.me.sessions.find((x) => x.role !== 'member' && !x.archived) || {}).id;
           const r = await A.post('/admin/people', { name: name.value, org_id: church.value || null, session_id: sid }); people = (await A.get('/admin/people')).people; close(); choose(people.find((p) => p.id === r.id)); } catch (e) { err.textContent = e.message; } } }, 'Add & select')] });
@@ -198,8 +198,8 @@ export async function rangePage(el) {
     clear(log).append(
       h('div', { class: 'row', style: 'margin-bottom:.4rem' }, h('h2', { style: 'margin:0' }, st.church ? `This session · ${st.church}` : 'This session'),
         h('span', { class: 'muted small' }, st.church ? `${rows.length + pending.length} of ${total} entries today` : `${total} entries today`),
-        st.church && h('button', { class: 'btn secondary small', onclick: () => setChurch(null) }, 'Show all churches')),
-      h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Church', 'Name', 'Gun / Sights', 'Course', 'Raw', '# Proc', 'Pts down', 'Final', ''].map((t, i) => h('th', { class: i >= 4 && i < 8 ? 'r' : '' }, t)))),
+        st.church && h('button', { class: 'btn secondary small', onclick: () => setChurch(null) }, 'Show all organizations')),
+      h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Organization', 'Name', 'Gun / Sights', 'Course', 'Raw', '# Proc', 'Pts down', 'Final', ''].map((t, i) => h('th', { class: i >= 4 && i < 8 ? 'r' : '' }, t)))),
         h('tbody', null,
           pending.map((p) => h('tr', { class: 'pending' }, h('td', null, p.church || ''), h('td', null, p.name, ' ', h('span', { class: 'badge warn' }, 'pending sync')), h('td', null, [p.body.gun, p.body.sights].filter(Boolean).join(' / ')), h('td', null, nameOf(p.course)), h('td', { class: 'r' }, fmtTime(p.body.raw_time)), h('td', { class: 'r' }, p.body.procedurals), h('td', { class: 'r' }, p.body.points_down), h('td', { class: 'r' }, h('strong', null, fmtTime(p.final))), h('td'))),
           rows.map((r) => h('tr', null, h('td', null, r.org_name || ''), h('td', null, r.person_name, h('div', { class: 'muted small' }, fmtWhen(r.recorded_at))), h('td', null, [r.gun, r.sights].filter(Boolean).join(' / ')), h('td', null, r.item_name),
@@ -264,7 +264,7 @@ export async function rangePage(el) {
           classes.map((x) => h('option', { value: x.id, selected: x.id === c.id }, `${x.org_name}: ${x.title}, ${fmtClock(x.start_time)}`)))
           : h('span', { class: 'muted' }, `${c.org_name}: ${c.title}, ${fmtClock(c.start_time)} to ${fmtClock(c.end_time)}`)),
       h('div', { class: 'row', style: 'margin:.6rem 0', role: 'group', 'aria-label': 'Shooting order' }, h('span', { class: 'muted small' }, 'ORDER'),
-        h('div', { class: 'seg' }, [['signup', 'Sign-up'], ['church', 'Church'], ['lastname', 'Last name'], ['course', 'Course']].map(([k, label]) =>
+        h('div', { class: 'seg' }, [['signup', 'Sign-up'], ['church', 'Organization'], ['lastname', 'Last name'], ['course', 'Course']].map(([k, label]) =>
           h('button', { type: 'button', 'aria-pressed': String(order === k), title: k === 'course' ? `Who still needs ${courseName || 'the selected course'} goes first` : '', onclick: () => { order = k; localStorage.setItem('cst_range_order', k); drawClass(); } }, label)))),
       here.length ? h('div', { class: 'class-list' }, here.map((p, i) => entry(p, i, true))) : h('p', { class: 'muted' }, 'No one has checked in yet.'),
       coming.length > 0 && h('div', null, h('div', { class: 'muted small', style: 'margin:.7rem 0 .3rem' }, `COMING, NOT CHECKED IN (${coming.length})`), h('div', { class: 'class-list' }, coming.map((p, i) => entry(p, i, false)))),

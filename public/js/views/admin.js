@@ -2,7 +2,7 @@ import { h, clear, toast, modal, confirmDialog, fmtDate, fmtTime, debounce } fro
 import * as A from '../api.js';
 import { render, state } from '../main.js';
 
-const TABS = [['people', 'People'], ['churches', 'Churches'], ['users', 'Users & roles'], ['courses', 'Courses'], ['import', 'Import'], ['settings', 'Settings'], ['billing', 'Billing'], ['activity', 'Activity & feedback']];
+const TABS = [['people', 'People'], ['churches', 'Organizations'], ['users', 'Users & roles'], ['courses', 'Courses'], ['import', 'Import'], ['settings', 'Settings'], ['billing', 'Billing'], ['activity', 'Activity & feedback']];
 
 export async function adminPage(el, params) {
   if (!state.me.roles.admin) { el.append(h('div', { class: 'card' }, h('h1', null, 'Admin'), h('p', { class: 'error' }, 'Admins only. Ask the program admin if you need access.'))); return; }
@@ -23,10 +23,10 @@ async function people(area) {
   const list = h('div');
   async function load() {
     const d = await A.get(`/admin/people?q=${encodeURIComponent(q)}${org ? '&org=' + org : ''}&all=1${permits ? '&permits=1' : ''}`);
-    clear(list).append(h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Church', 'Email', 'SC CWP', 'Account', ''].map((t) => h('th', null, t)))),
+    clear(list).append(h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Organization', 'Email', 'SC CWP', 'Account', ''].map((t) => h('th', null, t)))),
       h('tbody', null, d.people.map((p) => h('tr', { style: p.active ? '' : 'opacity:.5' },
         h('td', null, h('a', { href: '#/person/' + p.id }, p.name), !p.active && h('span', { class: 'badge', title: p.archived_at ? `Archived ${fmtDate(p.archived_at.slice(0, 10))}. Kept for 5 years.` : '' }, 'archived')),
-        h('td', null, h('select', { 'aria-label': `Church for ${p.name}`, style: 'min-height:44px', onchange: guard(async (e) => { await A.patch('/admin/people/' + p.id, { org_id: e.target.value || null }); toast('Moved'); }) }, h('option', { value: '' }, 'Independent'), allOrgs.filter((o) => !o.archived_at || o.id === p.org_id).map((o) => h('option', { value: o.id, selected: o.id === p.org_id }, o.archived_at ? `${o.name} (archived)` : o.name)))),
+        h('td', null, h('select', { 'aria-label': `Organization for ${p.name}`, style: 'min-height:44px', onchange: guard(async (e) => { await A.patch('/admin/people/' + p.id, { org_id: e.target.value || null }); toast('Moved'); }) }, h('option', { value: '' }, 'Independent'), allOrgs.filter((o) => !o.archived_at || o.id === p.org_id).map((o) => h('option', { value: o.id, selected: o.id === p.org_id }, o.archived_at ? `${o.name} (archived)` : o.name)))),
         h('td', { class: 'muted' }, p.email || ''), h('td', null, fmtDate(p.cwp_exp), ' ', p.cwp_status === 'expired' ? h('span', { class: 'badge warn' }, 'expired') : p.cwp_status === 'expiring' ? h('span', { class: 'badge warn' }, 'expires soon') : ''), h('td', null, p.has_account ? h('span', { class: 'badge ok' }, 'Yes') : ''),
         h('td', { class: 'right nowrap' }, h('button', { class: 'btn secondary small', onclick: () => mergeDialog(p, d.people) }, 'Merge'), ' ', h('button', { class: 'btn secondary small', onclick: () => linkDialog(p) }, 'Link account'), ' ',
           p.active
@@ -34,10 +34,10 @@ async function people(area) {
             : h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.patch('/admin/people/' + p.id, { active: true }); toast('Restored'); load(); }) }, 'Restore'))))))),
       h('p', { class: 'muted small' }, `${d.people.length} shown`));
   }
-  const name = h('input', { placeholder: 'Full name', 'aria-label': 'New person name' }), nOrg = h('select', { 'aria-label': 'New person church' }, h('option', { value: '' }, 'Independent'), orgs.map((o) => h('option', { value: o.id }, o.name)));
+  const name = h('input', { placeholder: 'Full name', 'aria-label': 'New person name' }), nOrg = h('select', { 'aria-label': 'New person organization' }, h('option', { value: '' }, 'Independent'), orgs.map((o) => h('option', { value: o.id }, o.name)));
   area.append(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, name), h('div', { style: 'width:14rem' }, nOrg), h('button', { class: 'btn', onclick: guard(async () => { await A.post('/admin/people', { name: name.value, org_id: nOrg.value || null }); toast('Added'); name.value = ''; load(); }) }, 'Add person'))),
     h('div', { class: 'row', style: 'margin:1rem 0 .6rem' }, h('div', { class: 'grow' }, h('input', { type: 'search', placeholder: 'Search people', 'aria-label': 'Search people', oninput: debounce((e) => { q = e.target.value; load(); }, 200) })),
-      h('div', { style: 'width:14rem' }, h('select', { 'aria-label': 'Filter by church', onchange: (e) => { org = e.target.value; load(); } }, h('option', { value: '' }, 'All churches'), orgs.map((o) => h('option', { value: o.id }, o.name)))),
+      h('div', { style: 'width:14rem' }, h('select', { 'aria-label': 'Filter by organization', onchange: (e) => { org = e.target.value; load(); } }, h('option', { value: '' }, 'All organizations'), orgs.map((o) => h('option', { value: o.id }, o.name)))),
       h('label', { class: 'row', style: 'gap:.4rem;min-height:48px' }, h('input', { type: 'checkbox', 'aria-label': 'Only expired or expiring permits', onchange: (e) => { permits = e.target.checked; load(); } }), 'Permits expired / expiring')), list);
   await load();
 }
@@ -53,13 +53,13 @@ function linkDialog(p) {
 // ---------------------------------------------------------------- Churches
 async function churches(area) {
   const orgs = (await A.get('/orgs')).orgs.sort((a, b) => Number(!!a.archived_at) - Number(!!b.archived_at));
-  const name = h('input', { placeholder: 'Church or business name', 'aria-label': 'New church name' });
-  area.append(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, name), h('button', { class: 'btn', onclick: guard(async () => { await A.post('/admin/orgs', { name: name.value }); toast('Created'); reload(); }) }, 'Add church'))),
+  const name = h('input', { placeholder: 'Organization name (business, team, church…)', 'aria-label': 'New organization name' });
+  area.append(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, name), h('button', { class: 'btn', onclick: guard(async () => { await A.post('/admin/orgs', { name: name.value }); toast('Created'); reload(); }) }, 'Add organization'))),
     h('div', { class: 'card', style: 'padding:0;overflow:auto;margin-top:1rem' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'People', 'Join code', ''].map((t) => h('th', null, t)))),
       h('tbody', null, orgs.map((o) => h('tr', { style: o.archived_at ? 'opacity:.55' : '' }, h('td', null, h('a', { href: '#/church/' + o.id }, o.name), o.archived_at ? h('span', { class: 'badge', title: `Archived ${fmtDate(o.archived_at.slice(0, 10))}. Kept for 5 years.` }, 'archived') : ''), h('td', null, o.people), h('td', null, o.archived_at ? '' : h('strong', { style: 'letter-spacing:.1em' }, o.join_code)),
         h('td', { class: 'right' }, o.archived_at
           ? h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/orgs/${o.id}/restore`); toast('Restored'); reload(); }) }, 'Restore')
-          : h('button', { class: 'btn danger small', onclick: guard(async () => { if (await confirmDialog(`Archive ${o.name}? Use this when a church stops attending. Its people, scores and classes are kept for 5 years and you can restore it any time. Its join code stops working and it drops off the boards.`, 'Archive')) { const r = await A.del('/admin/orgs/' + o.id); toast(r.deleted ? 'Removed (nothing to keep)' : 'Archived. Kept for 5 years'); reload(); } }) }, 'Archive'))))))));
+          : h('button', { class: 'btn danger small', onclick: guard(async () => { if (await confirmDialog(`Archive ${o.name}? Use this when an organization stops attending. Its people, scores and classes are kept for 5 years and you can restore it any time. Its join code stops working and it drops off the boards.`, 'Archive')) { const r = await A.del('/admin/orgs/' + o.id); toast(r.deleted ? 'Removed (nothing to keep)' : 'Archived. Kept for 5 years'); reload(); } }) }, 'Archive'))))))));
 }
 
 // ---------------------------------------------------------------- Users
@@ -70,13 +70,13 @@ async function users(area) {
     : h('input', { type: 'checkbox', checked: u[field], 'aria-label': `${u.name} ${label}`, onchange: async (e) => {
     try { await A.patch('/admin/users/' + u.id, { [field]: e.target.checked }); toast('Saved'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message, true); }
   } });
-  area.append(h('p', { class: 'muted' }, 'A person can be a participant, a church admin for several churches, a range officer and a program admin all at once. Range officers can use Range Entry but nothing else in Admin.'),
-    h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Email', 'Church admin of', 'Range officer', 'Program admin', ''].map((t) => h('th', null, t)))),
+  area.append(h('p', { class: 'muted' }, 'A person can be a participant, an organization admin for several organizations, a range officer and a program admin all at once. Range officers can use Range Entry but nothing else in Admin.'),
+    h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Email', 'Organization admin of', 'Range officer', 'Program admin', ''].map((t) => h('th', null, t)))),
       h('tbody', null, users.map((u) => {
-        const sel = h('select', { 'aria-label': `Church for ${u.name}`, style: 'min-height:44px;width:12rem' }, orgs.map((o) => h('option', { value: o.id }, o.name)));
+        const sel = h('select', { 'aria-label': `Organization for ${u.name}`, style: 'min-height:44px;width:12rem' }, orgs.map((o) => h('option', { value: o.id }, o.name)));
         return h('tr', null, h('td', null, u.name), h('td', { class: 'muted' }, u.email), h('td', null, u.admin_of || ''),
           h('td', null, toggle(u, 'is_instructor', 'is an instructor')), h('td', null, toggle(u, 'is_admin', 'is a program admin')),
-          h('td', { class: 'right nowrap' }, orgs.length > 0 && [sel, ' ', h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/users/${u.id}/org-admin`, { org_id: sel.value }); reload(); }) }, 'Make church admin'), ' ', h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/users/${u.id}/org-admin`, { org_id: sel.value, remove: true }); reload(); }) }, 'Remove'), ' '],
+          h('td', { class: 'right nowrap' }, orgs.length > 0 && [sel, ' ', h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/users/${u.id}/org-admin`, { org_id: sel.value }); reload(); }) }, 'Make organization admin'), ' ', h('button', { class: 'btn secondary small', onclick: guard(async () => { await A.post(`/admin/users/${u.id}/org-admin`, { org_id: sel.value, remove: true }); reload(); }) }, 'Remove'), ' '],
             h('button', { class: 'btn secondary small', 'aria-label': `Reset link for ${u.name}`, onclick: guard(() => resetLink(u)) }, 'Reset link'), ' ',
             h('button', { class: 'btn danger small', 'aria-label': `Delete account ${u.name}`, onclick: guard(async () => { if (await confirmDialog(`Delete ${u.name}\u2019s login? Their training records stay.`)) { await A.del('/admin/users/' + u.id); toast('Account deleted'); reload(); } }) }, 'Delete')));
       })))));
@@ -112,12 +112,12 @@ async function courses(area) {
 
 // ---------------------------------------------------------------- Import
 async function importer(area) {
-  const rosterTxt = h('textarea', { placeholder: 'name,church,email,cwp_exp\nJane Doe,Grace Church,jane@example.com,7/15/2029', 'aria-label': 'Roster CSV' }), rosterOut = h('div');
+  const rosterTxt = h('textarea', { placeholder: 'name,organization,email,cwp_exp\nJane Doe,Acme Security,jane@example.com,7/15/2029', 'aria-label': 'Roster CSV' }), rosterOut = h('div');
   const file = (target) => h('input', { type: 'file', accept: '.csv,text/csv,text/plain', 'aria-label': 'Choose CSV file', onchange: async (e) => { const f = e.target.files[0]; if (f) target.value = await f.text(); } });
   const run = (commit) => guard(async () => {
     const r = await A.post('/admin/import/roster', { csv: rosterTxt.value, commit });
     const c = r.counts;
-    clear(rosterOut).append(h('div', null, h('div', { class: 'notice' }, `${commit ? 'Imported' : 'Preview'}: ${c.create} new, ${c.update} updated, ${c.skip} skipped.`, c.newChurches.length ? ` New churches: ${c.newChurches.join(', ')}.` : '', r.blocked && r.blocked.length ? ` ${r.blocked.length} blocked by plan limits.` : ''),
+    clear(rosterOut).append(h('div', null, h('div', { class: 'notice' }, `${commit ? 'Imported' : 'Preview'}: ${c.create} new, ${c.update} updated, ${c.skip} skipped.`, c.newChurches.length ? ` New organizations: ${c.newChurches.join(', ')}.` : '', r.blocked && r.blocked.length ? ` ${r.blocked.length} blocked by plan limits.` : ''),
       r.badDates && r.badDates.length > 0 && h('div', { class: 'notice', role: 'alert' }, h('strong', null, `${r.badDates.length} CWP date${r.badDates.length > 1 ? 's' : ''} couldn't be read and will be left blank. `), 'Use 7/15/2029 or 2029-07-15, then preview again.',
         h('ul', { style: 'margin:.4rem 0 0' }, r.badDates.slice(0, 20).map((b) => h('li', null, `Line ${b.line}, ${b.name}: "${b.value}"`)))),
       !commit && h('button', { class: 'btn', onclick: run(true) }, `Import ${c.create + c.update} people`)));
@@ -164,13 +164,13 @@ async function importer(area) {
   }
 
   area.append(
-    h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, '1. Roster (CSV)'), h('p', { class: 'muted' }, 'Columns: name, church, email, cwp_exp (any order; extra columns ignored). Existing people are matched by email or name and updated; new churches are created automatically. Always shows a preview first.'),
+    h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, '1. Roster (CSV)'), h('p', { class: 'muted' }, 'Columns: name, organization, email, cwp_exp (any order; extra columns ignored). Existing people are matched by email or name and updated; new organizations are created automatically. Always shows a preview first.'),
       h('div', { class: 'notice', style: 'margin-bottom:.8rem' },
         h('a', { class: 'btn secondary small', href: '/roster-template.csv', download: 'roster-template.csv' }, 'Download template CSV'),
         h('ul', { class: 'small', style: 'margin:.6rem 0 0' },
-          h('li', null, h('strong', null, 'name'), ' is required. ', h('strong', null, 'church'), ', ', h('strong', null, 'email'), ' and ', h('strong', null, 'cwp_exp'), ' can be left blank (no church means Independent).'),
+          h('li', null, h('strong', null, 'name'), ' is required. ', h('strong', null, 'organization'), ', ', h('strong', null, 'email'), ' and ', h('strong', null, 'cwp_exp'), ' can be left blank (no organization means Independent).'),
           h('li', null, h('strong', null, 'cwp_exp'), ' is the SC CWP expiration date as month/day/year, like 7/15/2029 (2029-07-15 also works).'),
-          h('li', null, 'Spell each church exactly as it already appears in the app, or a new church is created.'),
+          h('li', null, 'Spell each organization exactly as it already appears in the app, or a new organization is created.'),
           h('li', null, 'Replace the two sample rows with your people, keep the header line, and save as CSV.'))),
       file(rosterTxt), rosterTxt,
       h('div', { class: 'row', style: 'margin-top:.6rem' }, h('button', { class: 'btn secondary', onclick: run(false) }, 'Preview')), rosterOut),
@@ -235,7 +235,7 @@ function scanCard(useCombined) {
       h('div', { class: 'row' }, h('label', { class: 'field' }, h('span', null, 'Evening of'), date)),
       h('p', { class: 'small' }, h('span', { class: 'unsure-key' }, 'Yellow'), ' cells were hard to read. ', h('span', { class: 'badge warn' }, 'not on roster'), ' means the name didn\u2019t match anyone; fix the spelling or add them first. Edit anything below before downloading.'),
       h('div', { class: 'card', style: 'padding:0;overflow:auto;max-height:420px' }, h('table', { class: 'plain scan-table' },
-        h('thead', null, h('tr', null, ['Name', 'Church', 'Course', 'Raw', 'Proc', 'Pts down', ''].map((t) => h('th', null, t)))),
+        h('thead', null, h('tr', null, ['Name', 'Organization', 'Course', 'Raw', 'Proc', 'Pts down', ''].map((t) => h('th', null, t)))),
         h('tbody', null, ...rows.map((r) => h('tr', null, cell(r, 'name'), cell(r, 'church'), cell(r, 'course'), cell(r, 'raw_time', 'r'), cell(r, 'procedurals', 'r'), cell(r, 'points_down', 'r'),
           h('td', null, r.on_roster ? '' : h('span', { class: 'badge warn' }, 'not on roster'), r.note ? h('div', { class: 'muted small' }, r.note) : '')))))),
       h('div', { class: 'row', style: 'margin-top:.7rem' },
@@ -263,7 +263,7 @@ async function settings(area) {
   const { settings: s } = await A.get('/admin/settings');
   const prog = h('input', { value: s.program_name, 'aria-label': 'Program name' }), proc = h('input', { value: s.procedural_seconds, inputmode: 'decimal', class: 'num', 'aria-label': 'Seconds per procedural' }), pd = h('input', { value: s.points_down_seconds, inputmode: 'decimal', class: 'num', 'aria-label': 'Seconds per point down' });
   let vis = s.board_visibility;
-  const opts = [['private', 'Private', 'Participants see only their own scores; church admins see their church; admins see everyone.'], ['members', 'Signed-in members', 'Any signed-in participant can see the full team board (permit dates stay hidden).'], ['public', 'Public', 'Anyone with the link can see the team board without signing in.']];
+  const opts = [['private', 'Private', 'Participants see only their own scores; organization admins see their organization; admins see everyone.'], ['members', 'Signed-in members', 'Any signed-in participant can see the full team board (permit dates stay hidden).'], ['public', 'Public', 'Anyone with the link can see the team board without signing in.']];
   const radios = opts.map(([v, label, desc]) => h('label', { style: 'display:flex;gap:.7rem;align-items:flex-start;margin-bottom:.8rem;min-height:48px' }, h('input', { type: 'radio', name: 'vis', value: v, checked: vis === v, onchange: () => { vis = v; } }), h('span', null, h('strong', null, label), h('div', { class: 'muted small' }, desc))));
   area.append(h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Who sees which scores follows the training sessions: everyone sees the people in their own sessions.'),
     h('h3', { style: 'margin-top:1rem' }, 'Program name'), prog,
@@ -275,8 +275,8 @@ async function settings(area) {
 // ---------------------------------------------------------------- Billing
 async function billing(area) {
   const { plans, orgs } = await A.get('/admin/billing');
-  area.append(h('div', { class: 'notice' }, 'Nothing is charged yet. This page controls the plan, status and seat limit the app already enforces, so billing (per church, per person, or both) can be switched on later without reworking anything.'),
-    h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Church', 'People', 'Plan', 'Status', 'Seat limit override', ''].map((t) => h('th', null, t)))),
+  area.append(h('div', { class: 'notice' }, 'Nothing is charged yet. This page controls the plan, status and seat limit the app already enforces, so billing (per organization, per person, or both) can be switched on later without reworking anything.'),
+    h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Organization', 'People', 'Plan', 'Status', 'Seat limit override', ''].map((t) => h('th', null, t)))),
       h('tbody', null, orgs.map((o) => {
         const plan = h('select', { 'aria-label': `Plan for ${o.name}`, style: 'min-height:44px' }, Object.entries(plans).map(([k, p]) => h('option', { value: k, selected: k === o.plan }, `${p.label}${p.seatLimit ? ' (' + p.seatLimit + ')' : ''}`)));
         const status = h('select', { 'aria-label': `Status for ${o.name}`, style: 'min-height:44px' }, ['trialing', 'active', 'past_due', 'canceled'].map((s) => h('option', { value: s, selected: s === o.status }, s)));

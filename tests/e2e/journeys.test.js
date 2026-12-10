@@ -17,7 +17,7 @@ const signUp = async (page, name, email, code = '') => {
   await page.getByLabel('Your name').fill(name);
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password (8+ characters)').fill('journey-pass-1');
-  if (code) await page.getByLabel('Church join code').fill(code);
+  if (code) await page.getByLabel('Organization join code').fill(code);
   await page.getByLabel(/I agree to the Terms of Use/).check();
   await page.getByRole('button', { name: 'Create account' }).tap();
   await page.getByRole('heading', { name }).waitFor();
@@ -98,8 +98,8 @@ journey(test, 'Participant joins their church after signing up', 'New participan
   await signUp(p, 'Jamie Joiner', 'jamie@example.test');
   await p.getByText('not in one yet').waitFor();
   await step(p, 'My Scores shows Jamie has no church and no session yet, and how to join.');
-  await p.getByText('Have a church join code?').tap();
-  await p.getByRole('main').getByLabel('Church join code').fill(code);
+  await p.getByText('Have an organization join code?').tap();
+  await p.getByRole('main').getByLabel('Organization join code').fill(code);
   await p.getByRole('main').getByRole('button', { name: 'Join', exact: true }).tap();
   await p.locator('.where', { hasText: 'Grace Fellowship' }).waitFor();
   await p.locator('.where', { hasText: 'Sessions:' }).getByText(/session/).waitFor();

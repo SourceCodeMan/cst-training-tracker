@@ -22,7 +22,7 @@ function toSqlDate(v) {
 
 /** Rows in the results-import CSV format; "check" lists what to look at before importing. */
 function scanCsv(rows, date) {
-  const head = ['name', 'church', 'course', 'raw_time', 'procedurals', 'points_down', 'date', 'check'];
+  const head = ['name', 'organization', 'course', 'raw_time', 'procedurals', 'points_down', 'date', 'check'];
   const lines = rows.map((r) => [r.name, r.church, r.course, r.raw_time ?? '', r.procedurals ?? '', r.points_down ?? '', date,
     [...r.unsure.map((u) => 'unsure ' + u.replace('_', ' ')), ...(r.on_roster ? [] : ['not on roster']), r.note].filter(Boolean).join('; ')].map(csvCell).join(','));
   return [head.join(','), ...lines].join('\r\n') + '\r\n';
