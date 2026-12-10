@@ -1,0 +1,14 @@
+:root {
+  --rl-ink: #11251F;
+  --rl-forest: #193C32;
+  --rl-paper: #F8F4EA;
+  --rl-surface: #FFFDF7;
+  --rl-fern: #326453;
+  --rl-copper: #FFBC78;
+  --rl-dark-copper: #87421E;
+  --rl-mist: #B6D6C8;
+  --rl-subtle: #51655B;
+  --rl-line: #C9D5CC;
+  --rl-red: #933A3A;
+  --rl-font: "Segoe UI", Inter, system-ui, sans-serif;
+}

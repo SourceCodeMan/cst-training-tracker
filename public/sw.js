@@ -3,7 +3,7 @@
 // fall back to the last copy. API responses are cached only for GETs that succeeded, so a range
 // tablet that reloads with no signal can still open Range Entry and queue runs.
 // Signing out deletes these caches (see signOut in js/main.js), so a shared tablet keeps nothing.
-const VERSION = 'cst-v14';
+const VERSION = 'rangelogix-v15';
 const SHELL = ['/', '/index.html', '/styles.css', '/manifest.webmanifest', '/icon.svg', '/favicon.svg', '/img/hero.svg', '/js/main.js', '/js/api.js', '/js/util.js',
   '/js/views/auth.js', '/js/views/person.js', '/js/views/board.js', '/js/views/church.js', '/js/views/range.js', '/js/views/admin.js', '/js/views/marketing.js', '/js/views/sessions.js', '/js/views/legal.js'];
 // Never kept on the tablet: downloads, and billing/account responses nobody needs at the range.
@@ -14,7 +14,7 @@ self.addEventListener('install', (e) => {
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => /^cst-v\d+$/.test(k) && k !== VERSION).map((k) => caches.delete(k))))
+    .then((keys) => Promise.all(keys.filter((k) => /^(cst|rangelogix)-v\d+$/.test(k) && k !== VERSION).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {

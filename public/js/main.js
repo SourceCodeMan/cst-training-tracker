@@ -2,7 +2,7 @@ import { h, clear, toast, modal } from './util.js';
 import * as A from './api.js';
 import { siteFooter } from './views/legal.js';
 
-export const state = { me: null, programName: 'Safety Team Training Program' };
+export const state = { me: null, programName: 'RangeLogix' };
 
 const views = {
   home: () => import('./views/marketing.js').then((m) => m.homePage),
@@ -157,7 +157,7 @@ async function clearDeviceData() {
   if (!window.caches) return;
   // Drop saved API data (people, scores, the account) but keep the app itself so it still opens offline.
   for (const k of await caches.keys()) {
-    if (!/^cst-v\d+$/.test(k)) continue;
+    if (!/^(cst|rangelogix)-v\d+$/.test(k)) continue;
     const c = await caches.open(k);
     for (const req of await c.keys()) if (new URL(req.url).pathname.startsWith('/api/')) await c.delete(req);
   }

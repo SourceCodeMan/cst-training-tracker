@@ -8,7 +8,7 @@ const { OUT } = require('../tests/e2e/journey-kit');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const journeys = fs.existsSync(OUT) ? fs.readdirSync(OUT).map((d) => path.join(OUT, d, 'journey.json')).filter(fs.existsSync).map((f) => ({ dir: path.basename(path.dirname(f)), ...JSON.parse(fs.readFileSync(f, 'utf8')) })) : [];
 const passed = journeys.filter((j) => j.status === 'passed').length;
-const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CST tracker: end-user journeys</title>
+const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RangeLogix: end-user journeys</title>
 <style>body{font-family:system-ui,sans-serif;margin:0;background:#f4f6f9;color:#1b2430}header{background:#1f3a5f;color:#fff;padding:1rem 1.5rem}main{padding:1rem 1.5rem;max-width:1300px}
 section{background:#fff;border:1px solid #d5dce5;border-radius:10px;padding:1rem;margin-bottom:1.2rem}.ok{color:#1d6b2f}.bad{color:#b3261e}
 .steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:1rem}figure{margin:0}figure img{width:100%;border:1px solid #ccc;border-radius:6px}figcaption{font-size:.9rem;margin-top:.3rem}

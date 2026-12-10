@@ -1,6 +1,6 @@
-# Safety Team Training Tracker
+# RangeLogix
 
-Tablet-friendly tracker for a safety team training program (businesses, agencies, churches and other teams, and the instructors who run their courses): a digital version of the posted *Defensive Pistol Qualification* sheet, a range-day score entry screen (the clipboard), and logins for participants, organizations/businesses, and program admins.
+RangeLogix ([rangelogix.com](https://rangelogix.com)) is a tablet-friendly tracker for a safety team training program (businesses, agencies, churches and other teams, and the instructors who run their courses): a digital version of the posted *Defensive Pistol Qualification* sheet, a range-day score entry screen (the clipboard), and logins for participants, organizations/businesses, and program admins.
 
 ## Run it
 Requires **Node.js 22.13 or newer** (`node -v` to check; get the LTS from nodejs.org).

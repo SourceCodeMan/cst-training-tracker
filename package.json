@@ -2,7 +2,7 @@
   "name": "cst-tracker",
   "version": "0.1.0",
   "private": true,
-  "description": "Safety team training tracker: scoreboard, range-day entry, church and admin portals.",
+  "description": "RangeLogix: range-day training tracker with scoreboard, tablet scoring, and organization and admin portals.",
   "type": "commonjs",
   "engines": {
     "node": ">=22.13"
