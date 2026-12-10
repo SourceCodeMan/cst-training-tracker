@@ -96,3 +96,12 @@ test('removing a class hides it but keeps who attended', async () => {
   assert.equal((await inst.del(`/api/sessions/${sess}/classes/${tuesday}`)).status, 200);
   assert.equal((await shooter.get('/api/classes/mine')).json.classes.some((c) => c.id === tuesday), false);
 });
+
+test('a late-evening run from a tablet counts for tonight’s class, not tomorrow’s (UTC time from the tablet)', async () => {
+  at(23, 30, 15); // Tuesday 15 Jan 2030, 11:30 PM local: in US time zones the UTC date is already the 16th
+  const cls = (await inst.post(`/api/sessions/${sess}/classes`, { on_date: '2030-01-15', start_time: '18:00', end_time: '23:59' })).json.id;
+  assert.ok(cls, 'class created');
+  const pid = (await shooter.get('/api/auth/me')).json.user.person.id;
+  const r = await inst.post('/api/admin/results', { person_id: pid, item_key: 'a2', raw_time: 44.1, walk_in: true, recorded_at: clock.toISOString() });
+  assert.equal(r.status, 201, r.text);
+});

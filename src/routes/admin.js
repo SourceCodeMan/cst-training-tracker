@@ -54,7 +54,11 @@ module.exports = (ctx) => {
     const at = req.body.recorded_at && /^\d{4}-\d{2}-\d{2}/.test(req.body.recorded_at) ? String(req.body.recorded_at).slice(0, 19).replace('T', ' ') : null;
     // Only people signed up for that evening's class can be scored. A walk-in can be signed up and checked in
     // in the same step (walk_in + class_id), which is what Range Entry does when the officer confirms it.
-    const day = at ? at.slice(0, 10) : localDate(now());
+    // The class day is the server's local date. A tablet sends UTC (…Z), which after about 7 PM in the US is
+    // already tomorrow; stored times without a zone are UTC too (SQLite datetime('now')).
+    const atRaw = String(req.body.recorded_at || '');
+    const atDate = at ? new Date(/(?:[zZ]|[+-]\d\d:?\d\d)$/.test(atRaw) ? atRaw : at.replace(' ', 'T') + 'Z') : null;
+    const day = atDate && !isNaN(atDate) ? localDate(atDate) : localDate(now());
     const classId = req.body.class_id ? toId(req.body.class_id) : null;
     const att = classId
       ? db.prepare('SELECT class_id,checked_in_at FROM class_attendance WHERE class_id=? AND on_date=? AND person_id=?').get(classId, day, p.id)
