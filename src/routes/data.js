@@ -54,7 +54,7 @@ module.exports = (ctx) => {
     const fmt = (it, c) => (!c.best ? '' : it.kind === 'check' ? 'X' : it.kind === 'pair' ? (c.best.value2 != null ? `${c.best.value}/${c.best.value2}` : `${c.best.value}`) : c.best.value);
     const lines = [head.map(csvCell).join(',')];
     for (const row of data.rows) lines.push([row.name, row.org_name || 'Independent', row.cwp_exp || '', ...data.items.map((it) => fmt(it, row.cells[it.key]))].map(csvCell).join(','));
-    res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="cst-board-${String(data.sessionName || 'board').replace(/[^\w-]+/g, '-')}.csv"`).send(lines.join('\r\n') + '\r\n');
+    res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="rangelogix-board-${String(data.sessionName || 'board').replace(/[^\w-]+/g, '-')}.csv"`).send(lines.join('\r\n') + '\r\n');
   });
 
   // ---- A person's scores + goals ----------------------------------------

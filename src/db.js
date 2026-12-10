@@ -304,7 +304,7 @@ const DEFAULT_SETTINGS = {
   board_visibility: 'private', // private | members | public
   procedural_seconds: '3',
   points_down_seconds: '1',
-  program_name: 'Safety Team Training Program',
+  program_name: 'RangeLogix',
   cwp_warning_days: '60',
 };
 
@@ -345,9 +345,9 @@ function seedDefaults(db) {
   }
   const setIns = db.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) setIns.run(k, v);
-  // The app is for businesses too: databases still on the old default name move to the new one.
+  // The app is now RangeLogix: databases still on an earlier default name move to the new one.
   // A name an admin typed in Settings is left alone.
-  db.prepare("UPDATE settings SET value=? WHERE key='program_name' AND value='Church Safety Team Training Program'").run(DEFAULT_SETTINGS.program_name);
+  db.prepare("UPDATE settings SET value=? WHERE key='program_name' AND value IN ('Church Safety Team Training Program','Safety Team Training Program')").run(DEFAULT_SETTINGS.program_name);
 }
 
 // Run fn inside a transaction.
