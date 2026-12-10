@@ -90,6 +90,8 @@ async function press(page, hash, ctrl) {
   if (!target) return { outcome: 'skipped', detail: 'not on the page after reload' };
   if (target.disabled) return { outcome: 'pass', detail: 'disabled here (as designed)' };
   if (target.current) return { outcome: 'pass', detail: 'tab for the page already open' };
+  // A link to another site (c6ellc.com, stripe.com, ...): opening it would only test that site's speed.
+  if (/^https?:\/\//.test(target.href) && !target.href.startsWith(e2e.base)) return { outcome: 'pass', detail: 'link to another site: ' + target.href };
   page.errors.length = 0;
   const server5xx = [], calls = [];
   const onResp = (r) => { if (r.url().includes('/api/')) { calls.push(`${r.request().method()} ${new URL(r.url()).pathname} ${r.status()}`); if (r.status() >= 500) server5xx.push(`${r.status()} ${r.url()}`); } };
