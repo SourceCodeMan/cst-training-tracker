@@ -23,7 +23,7 @@ export function homePage(el) {
   el.append(h('div', { class: 'mk' },
     h('section', { class: 'mk-hero art' },
       h('p', { class: 'mk-kicker' }, 'For instructors, businesses and safety teams'),
-      h('h1', null, 'Every record in its place.'),
+      h('h1', null, 'Run range day without the clipboard.'),
       h('p', { class: 'mk-lead' }, 'Schedule classes, check shooters in, score every run on a tablet, and keep sessions, scores and renewals easy to find. Built for the instructors who run these courses and the businesses, agencies, churches and teams who send people to them.'),
       h('div', { class: 'row mk-ctas' }, start(), cta('See pricing', '#/pricing', true), !signedIn() && cta('Sign in', '#/login', true))),
 
