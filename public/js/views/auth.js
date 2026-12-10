@@ -1,6 +1,6 @@
 import { h, toast } from '../util.js';
 import * as A from '../api.js';
-import { refreshMe, navigate, state } from '../main.js';
+import { refreshMe, navigate, state, clearPendingLogout } from '../main.js';
 
 function form(title, fields, submitLabel, onSubmit, footer) {
   const err = h('div', { class: 'error', role: 'alert' });
@@ -17,7 +17,7 @@ export function login(el) {
   el.append(form('Sign in', [
     field('Email', 'email', { type: 'email', autocomplete: 'username', inputmode: 'email', required: true }),
     field('Password', 'password', { type: 'password', autocomplete: 'current-password', required: true })], 'Sign in',
-  async (v) => { await A.post('/auth/login', v); await refreshMe(); navigate('#/'); },
+  async (v) => { await A.post('/auth/login', v); clearPendingLogout(); await refreshMe(); navigate('#/'); },
   [h('p', { class: 'muted', style: 'margin-top:1rem' }, 'New here? ', h('a', { href: '#/signup' }, 'Create an account'), '.'),
     h('p', { class: 'muted small' }, 'Forgot your password? Ask the program admin for a reset link.')]));
 }
@@ -55,7 +55,7 @@ export function signup(el) {
       h('span', null, 'I agree to the ', h('a', { href: '#/terms', target: '_blank' }, 'Terms of Use'), ' and ', h('a', { href: '#/privacy', target: '_blank' }, 'Privacy Policy'),
         ', and I have read the ', h('a', { href: '#/disclaimer', target: '_blank' }, 'Safety Disclaimer'), '.'))], 'Create account',
   async (v) => {
-    const r = await A.post('/auth/signup', v);
+    const r = await A.post('/auth/signup', v); clearPendingLogout();
     await refreshMe();
     const me = state.me;
     if (v.role === 'leader' && me.roles.orgAdminOf.length) { navigate('#/church/' + me.roles.orgAdminOf[0].id + '/settings'); toast('Your organization is set up. Share the join code with your members.'); }
@@ -73,5 +73,5 @@ export async function resetPassword(el, [token]) {
   el.append(form('Choose a new password', [
     h('p', { class: 'muted' }, `For ${email}`),
     field('New password (8+ characters)', 'password', { type: 'password', autocomplete: 'new-password', required: true })], 'Save password',
-  async (v) => { await A.post('/auth/reset', { token, password: v.password }); await refreshMe(); toast('Password saved — you are signed in'); navigate('#/'); }));
+  async (v) => { await A.post('/auth/reset', { token, password: v.password }); clearPendingLogout(); await refreshMe(); toast('Password saved — you are signed in'); navigate('#/'); }));
 }
