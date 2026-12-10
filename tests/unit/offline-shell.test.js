@@ -34,10 +34,10 @@ test('the offline worker keeps range data for no-signal days but never billing, 
   const listeners = {}, removed = [];
   vm.runInNewContext(shell, {
     self: { addEventListener(name, callback) { listeners[name] = callback; }, clients: { claim() {} } },
-    caches: { keys: async () => ['cst-v13', 'cst-v14', 'rangelogix-v14', 'rangelogix-v15', 'unrelated'], delete: async (key) => removed.push(key) },
+    caches: { keys: async () => ['cst-v13', 'cst-v14', 'rangelogix-v14', 'rangelogix-v15', 'rangelogix-v16', 'unrelated'], delete: async (key) => removed.push(key) },
   });
   let work;
   listeners.activate({ waitUntil(p) { work = p; } });
   await work;
-  assert.deepEqual(removed, ['cst-v13', 'cst-v14', 'rangelogix-v14']);
+  assert.deepEqual(removed, ['cst-v13', 'cst-v14', 'rangelogix-v14', 'rangelogix-v15']);
 });
