@@ -5,6 +5,7 @@ const { bad, str, EMAIL_RE, randomCode, audit, getSettings } = require('../http'
 const { tx, TERMS_VERSION } = require('../db');
 const billing = require('../billing');
 const realm = require('../realm');
+const { assertAccountDeletable } = require('../accountDeletion');
 
 function meView(db, user) {
   if (!user) return null;
@@ -216,8 +217,8 @@ module.exports = (ctx) => {
   r.post('/delete-account', requireUser, (req, res) => {
     const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id);
     if (!verifyPassword(String(req.body.password || ''), u.password_hash)) throw bad('Password is incorrect');
-    if (u.is_admin && db.prepare('SELECT COUNT(*) c FROM users WHERE is_admin=1').get().c <= 1) throw bad('You are the only admin. Make someone else an admin first.');
     tx(db, () => {
+      assertAccountDeletable(db, u);
       audit(db, req.user, 'user.delete_self', u.email);
       db.prepare('DELETE FROM users WHERE id=?').run(u.id);
     });

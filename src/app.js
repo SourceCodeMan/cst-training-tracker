@@ -23,6 +23,11 @@ function createApp({ db, secureCookies = false, now = null, stripe = null, sheet
     next();
   });
 
+  app.use('/api', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+
   // Stripe signs the raw request body, so its webhook is read before JSON parsing.
   app.post('/api/stripe/webhook', ...billingRoutes.webhook(ctx));
 

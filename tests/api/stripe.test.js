@@ -39,7 +39,7 @@ const acct = () => s.db.prepare("SELECT * FROM billing_accounts WHERE owner_type
 
 test('a live key is refused unless live mode is explicitly allowed', () => {
   assert.equal(makeStripe({ secretKey: 'sk_live_x', prices: {} }).enabled, false);
-  assert.equal(makeStripe({ secretKey: 'sk_live_x', prices: {}, allowLive: true }).enabled, true);
+  assert.equal(makeStripe({ secretKey: 'sk_live_x', webhookSecret: SECRET, prices: { team: 'price_t' }, allowLive: true }).enabled, true);
   assert.equal(makeStripe({ secretKey: '', prices: {} }).enabled, false);
 });
 
@@ -116,4 +116,37 @@ test('with no Stripe key, billing stays off and says so', async () => {
   assert.equal((await a.post(`/api/orgs/${oid}/billing/checkout`, { tier: 'team' })).status, 400);
   assert.equal((await fetch(base + '/api/stripe/webhook', { method: 'POST', body: '{}' })).status, 404);
   await new Promise((r) => server.close(r));
+});
+
+test('incomplete or ambiguous Stripe settings leave checkout disabled', () => {
+  const ready = { secretKey: 'rk_test_fake', webhookSecret: SECRET, prices: { team: 'price_t' } };
+  assert.deepEqual(makeStripe(ready, fakeFetch).tiers, ['team']);
+  for (const patch of [{ webhookSecret: '' }, { prices: {} },
+    { prices: { team: 'not-a-price' } }, { prices: { starter: 'price_t', team: 'price_t' } },
+    { secretKey: 'pk_test_not_server_side' }]) {
+    const payment = makeStripe({ ...ready, ...patch }, fakeFetch);
+    assert.equal(payment.enabled, false);
+    assert.deepEqual(payment.tiers, []);
+  }
+});
+
+test('a temporary billing update failure can be retried and applies only once', async () => {
+  const retryOrgId = (await admin.post('/api/admin/orgs', { name: 'Retry Fixture' })).json.id;
+  const event = { id: 'evt_retry_fixture', type: 'checkout.session.completed', data: { object: {
+    client_reference_id: 'org:' + retryOrgId, customer: 'cus_retry_fixture', metadata: { tier: 'team' },
+  } } };
+  s.db.exec("CREATE TEMP TRIGGER billing_retry_fixture BEFORE UPDATE ON billing_accounts WHEN NEW.provider_customer_id='cus_retry_fixture' BEGIN SELECT RAISE(ABORT, 'Synthetic write failure'); END");
+  try {
+    assert.equal((await hook(event)).status, 500);
+    assert.equal(s.db.prepare('SELECT id FROM stripe_events WHERE id=?').get(event.id), undefined);
+  } finally {
+    s.db.exec('DROP TRIGGER billing_retry_fixture');
+  }
+  const response = await hook(event);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { received: true });
+  const applied = s.db.prepare("SELECT status,plan FROM billing_accounts WHERE owner_type='org' AND owner_id=?").get(retryOrgId);
+  assert.equal(applied.status, 'active');
+  assert.equal(applied.plan, 'church');
+  assert.equal((await (await hook(event)).json()).duplicate, true);
 });

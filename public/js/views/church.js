@@ -114,8 +114,10 @@ async function planCard(org, d) {
   let cfg = { enabled: false, tiers: [] };
   try { cfg = await A.get('/billing/config'); } catch { /* offline: just show the plan */ }
   const go = (path, body) => async (e) => {
-    e.currentTarget.disabled = true;
-    try { const r = await A.post(path, body); location.href = r.url; } catch (err) { toast(err.message, true); e.currentTarget.disabled = false; }
+    const button = e.currentTarget;
+    button.disabled = true;
+    try { const r = await A.post(path, body); location.href = r.url; }
+    catch (err) { toast(err.message, true); button.disabled = false; }
   };
   return h('div', { class: 'card', style: 'margin-top:1rem' },
     h('h3', null, 'Plan', cfg.test_mode ? h('span', { class: 'badge warn', style: 'margin-left:.5rem' }, 'Stripe test mode') : ''),

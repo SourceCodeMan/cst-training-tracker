@@ -24,10 +24,21 @@ const views = {
 };
 
 const ME_KEY = 'cst_me_v1';
+// Set when someone signs out with no signal: the server still has their session until we can tell it.
+const LOGOUT_KEY = 'cst_logout_pending';
+export const clearPendingLogout = () => { try { localStorage.removeItem(LOGOUT_KEY); } catch { /* ignore */ } };
+async function finishPendingLogout() {
+  if (!localStorage.getItem(LOGOUT_KEY)) return;
+  await A.post('/auth/logout'); // throws while still offline, so nobody is shown as signed in
+  clearPendingLogout();
+}
 export async function refreshMe() {
   let r;
-  try { r = await A.get('/auth/me'); localStorage.setItem(ME_KEY, JSON.stringify(r)); }
-  catch (e) {
+  try {
+    await finishPendingLogout();
+    r = await A.get('/auth/me');
+    if (r.user) localStorage.setItem(ME_KEY, JSON.stringify(r)); else localStorage.removeItem(ME_KEY);
+  } catch (e) {
     // Offline: carry on as the last signed-in user so the range page still opens.
     if (!e.offline) throw e;
     r = JSON.parse(localStorage.getItem(ME_KEY) || 'null');
@@ -84,7 +95,7 @@ function accountDialog() {
     h('label', { class: 'field' }, h('span', null, 'New password (8+ characters)'), nxt), err,
     h('details', { style: 'margin-top:1rem' }, h('summary', { class: 'muted', style: 'min-height:44px;display:flex;align-items:center;cursor:pointer' }, 'Delete my account'),
       h('p', { class: 'small muted' }, 'This removes your login. Your training records stay with the program so your organization keeps its history.'),
-      h('div', { class: 'row' }, delPw, h('button', { class: 'btn danger', onclick: async () => { try { await A.post('/auth/delete-account', { password: delPw.value }); localStorage.removeItem(ME_KEY); location.hash = '#/login'; location.reload(); } catch (e) { err.textContent = e.message; } } }, 'Delete'))));
+      h('div', { class: 'row' }, delPw, h('button', { class: 'btn danger', onclick: async () => { try { await A.post('/auth/delete-account', { password: delPw.value }); await clearDeviceData(); location.hash = '#/login'; location.reload(); } catch (e) { err.textContent = e.message; } } }, 'Delete'))));
   modal('Account', body, { actions: (close) => [h('button', { class: 'btn secondary', onclick: close }, 'Close'),
     h('button', { class: 'btn', onclick: async () => { err.textContent = ''; try { await A.post('/auth/password', { current: cur.value, next: nxt.value }); toast('Password changed'); close(); } catch (e) { err.textContent = e.message; } } }, 'Change password')] });
 }
@@ -140,12 +151,27 @@ function shell(route) {
   return main;
 }
 
-async function signOut() {
-  try { await A.post('/auth/logout'); } catch { /* offline: still clear local state */ }
+// Don't leave anyone's data on a shared tablet. Range entries still waiting to sync are kept.
+async function clearDeviceData() {
   localStorage.removeItem(ME_KEY);
-  if (window.caches) for (const k of await caches.keys()) await caches.delete(k); // don't leave data on a shared tablet
-  state.me = null;
-  try { await refreshMe(); } catch { /* ignore */ }
+  if (!window.caches) return;
+  // Drop saved API data (people, scores, the account) but keep the app itself so it still opens offline.
+  for (const k of await caches.keys()) {
+    if (!/^(cst|rangelogix)-v\d+$/.test(k)) continue;
+    const c = await caches.open(k);
+    for (const req of await c.keys()) if (new URL(req.url).pathname.startsWith('/api/')) await c.delete(req);
+  }
+}
+
+async function signOut() {
+  try { await A.post('/auth/logout'); clearPendingLogout(); }
+  catch (e) {
+    if (!e.offline) { toast('Could not sign out. Try again.', true); return; }
+    localStorage.setItem(LOGOUT_KEY, '1'); // finish with the server once the signal is back
+    toast('Signed out on this tablet. It will finish signing out when the signal is back.');
+  }
+  await clearDeviceData();
+  state.me = null; state.offline = false;
   navigate('#/login');
 }
 
@@ -190,7 +216,8 @@ window.addEventListener('online', () => {
   const wasStale = state.offline || globalThis.cstOffline;
   state.offline = false; globalThis.cstOffline = false; updateBanner();
   const route = location.hash.replace(/^#\/?/, '').split('/')[0];
-  // Range Entry syncs its own queue; other screens reload so cached data is replaced with live data.
+  // Range Entry syncs its own queue; other screens showing saved data reload so it is replaced with live data.
+  // Screens that were live are left alone, so nothing half-typed is lost.
   if (wasStale && route !== 'range') refreshMe().then(render).catch(() => {});
   else refreshMe().catch(() => {});
 });

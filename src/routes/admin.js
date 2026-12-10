@@ -9,6 +9,7 @@ const billing = require('../billing');
 const { normDate } = require('../practiscore');
 const { permitInfo } = require('../boardData');
 const realm = require('../realm');
+const { assertAccountDeletable } = require('../accountDeletion');
 
 module.exports = (ctx) => {
   const { db } = ctx;
@@ -276,9 +277,12 @@ module.exports = (ctx) => {
   r.delete('/users/:id', (req, res) => {
     const id = toId(req.params.id);
     if (id === req.user.id) throw bad('Use Account > Delete my account to remove yourself');
-    const u = db.prepare('SELECT * FROM users WHERE id=?').get(id); if (!u) throw notFound();
-    db.prepare('DELETE FROM users WHERE id=?').run(id); // their roster entry and scores stay, unlinked
-    audit(db, req.user, 'user.delete', u.email);
+    tx(db, () => {
+      const u = db.prepare('SELECT * FROM users WHERE id=?').get(id); if (!u) throw notFound();
+      assertAccountDeletable(db, u);
+      db.prepare('DELETE FROM users WHERE id=?').run(id); // retain the unlinked roster entry
+      audit(db, req.user, 'user.delete', u.email);
+    });
     res.json({ ok: true });
   });
   r.post('/users/:id/org-admin', (req, res) => {

@@ -12,8 +12,8 @@ function purgeArchived(db, now = new Date()) {
     people = Number(db.prepare('DELETE FROM people WHERE archived_at IS NOT NULL AND archived_at < ?').run(c).changes);
     const old = db.prepare('SELECT id FROM orgs WHERE archived_at IS NOT NULL AND archived_at < ?').all(c);
     for (const o of old) {
-      db.prepare('DELETE FROM people WHERE org_id=? AND active=0').run(o.id); // their history is past retention too
-      db.prepare('UPDATE people SET org_id=NULL WHERE org_id=?').run(o.id); // anyone still active becomes Independent
+      // A person's retention window is independent of the organization's. Keep surviving records as Independent.
+      db.prepare('UPDATE people SET org_id=NULL WHERE org_id=?').run(o.id);
       db.prepare('DELETE FROM orgs WHERE id=?').run(o.id);
       orgs++;
     }

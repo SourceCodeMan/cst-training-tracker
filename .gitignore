@@ -8,3 +8,6 @@ shots/
 test-results/
 backups/
 *.bundle
+.env
+.env.*
+!.env.example

@@ -39,7 +39,7 @@ export function flushQueue(onProgress) {
           q.shift(); saveQueue(q); toast(`Dropped an entry the server rejected: ${e.message}`, true); notify();
         }
       }
-    } finally { inflight = null; listeners.clear(); }
+    } finally { inflight = null; notify(); listeners.clear(); } // late joiners redraw too
   })();
   return inflight;
 }
@@ -277,8 +277,9 @@ export async function rangePage(el) {
   el.append(queueBar, classWrap, h('div', { class: 'rangegrid' }, h('div', { class: 'card rangeform' }, h('h2', { style: 'margin-top:0' }, 'Log a run'), pickWrap, formWrap), log));
 
   // Keep trying while this page is open; stop when navigating away.
-  const timer = setInterval(() => { if (!document.body.contains(queueBar) && !document.body.contains(log)) { clearInterval(timer); window.removeEventListener('online', onOnline); return; } if (loadQueue().length) flushQueue(refreshAll); loadClasses(); }, 15000);
+  const timer = setInterval(() => { if (!document.body.contains(queueBar) && !document.body.contains(log)) { clearInterval(timer); window.removeEventListener('online', onOnline); return; } drawQueue(); if (loadQueue().length) flushQueue(refreshAll); loadClasses(); }, 15000);
   const onOnline = () => flushQueue(refreshAll);
   window.addEventListener('online', onOnline);
+  drawQueue(); // another tab or view may have synced while this one was loading
   if (loadQueue().length) flushQueue(refreshAll);
 }
