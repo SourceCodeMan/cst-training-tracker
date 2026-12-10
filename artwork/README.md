@@ -1,4 +1,4 @@
-# CST Training Tracker artwork
+# RangeLogix artwork
 
 The identity uses a shield, ledger lines, and a checkmark for team safety and recordkeeping. All SVGs are editable, have no external dependencies, and can be opened in a browser.
 

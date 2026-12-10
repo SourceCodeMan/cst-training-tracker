@@ -2,7 +2,7 @@ import { h, clear, toast, modal } from './util.js';
 import * as A from './api.js';
 import { siteFooter } from './views/legal.js';
 
-export const state = { me: null, programName: 'Safety Team Training Program' };
+export const state = { me: null, programName: 'RangeLogix' };
 
 const views = {
   home: () => import('./views/marketing.js').then((m) => m.homePage),

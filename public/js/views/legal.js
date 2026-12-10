@@ -1,4 +1,4 @@
-// Privacy Policy, Terms of Use and Safety Disclaimer for the Safety Team Training Program,
+// Privacy Policy, Terms of Use and Safety Disclaimer for RangeLogix (rangelogix.com),
 // operated by C6 Enterprises LLC. DRAFT: written to be reviewed by a lawyer before launch.
 // Text in [square brackets] is a placeholder the lawyer must fill in or confirm.
 import { h } from '../util.js';
@@ -6,8 +6,9 @@ import { h } from '../util.js';
 export const COMPANY = 'C6 Enterprises LLC';
 export const COMPANY_URL = 'https://c6ellc.com';
 const PRIVACY_EMAIL = 'privacy@c6ellc.com';
-const UPDATED = 'December 9, 2026';
-const APP = 'Safety Team Training Program';
+const UPDATED = 'December 10, 2026';
+const APP = 'RangeLogix';
+export const APP_URL = 'https://rangelogix.com';
 
 const mail = (a) => h('a', { href: 'mailto:' + a }, a);
 const link = (href, text) => h('a', { href }, text);
@@ -35,10 +36,10 @@ const caps = (...c) => h('p', { class: 'legal-caps' }, ...c);
 export function privacyPage(el) {
   page(el, {
     title: 'Privacy Policy',
-    lead: `How ${COMPANY} collects, uses, shares and protects personal information in the ${APP}.`,
+    lead: `How ${COMPANY} collects, uses, shares and protects personal information in ${APP}.`,
     sections: [
       ['scope', 'Who we are and what this covers',
-        p(`This Privacy Policy is issued by ${COMPANY} ("C6", "we", "us"), a limited liability company based in Greenville, South Carolina, United States. It applies to the ${APP} website and web application, including its offline and tablet features (the "Service").`),
+        p(`This Privacy Policy is issued by ${COMPANY} ("C6", "we", "us"), a limited liability company based in Greenville, South Carolina, United States. It applies to the ${APP} website at rangelogix.com and the ${APP} web application, including its offline and tablet features (the "Service").`),
         p('It supplements the general C6 privacy policy at ', link(COMPANY_URL + '/privacy/', 'c6ellc.com/privacy'), '. Where the two differ about this Service, this page governs.'),
         p('The Service is used by training organizations: businesses, churches, agencies and other groups ("Organizations"), and the instructors who run their training sessions ("Instructors"). An Organization or Instructor decides who is added to its roster and sessions. For records that an Organization or Instructor enters about its own people, that Organization or Instructor is responsible for having a lawful basis and any notice or consent needed to do so, and C6 processes those records on its behalf.')],
       ['short', 'The short version',
@@ -114,10 +115,10 @@ export function privacyPage(el) {
 export function termsPage(el) {
   page(el, {
     title: 'Terms of Use',
-    lead: `The agreement between you and ${COMPANY} for using the ${APP}.`,
+    lead: `The agreement between you and ${COMPANY} for using ${APP}.`,
     sections: [
       ['agree', 'Agreement to these terms',
-        p(`These Terms of Use ("Terms") are a binding agreement between you and ${COMPANY} ("C6", "we", "us"), which develops and operates the ${APP} (the "Service"). By creating an account or using the Service you agree to these Terms, to the `, link('#/privacy', 'Privacy Policy'), ', and to the ', link('#/disclaimer', 'Safety Disclaimer'), ', which are part of these Terms. If you use the Service for an organization, you agree on its behalf and confirm you have authority to do so. If you do not agree, do not use the Service.')],
+        p(`These Terms of Use ("Terms") are a binding agreement between you and ${COMPANY} ("C6", "we", "us"), which develops and operates ${APP} at rangelogix.com (the "Service"). By creating an account or using the Service you agree to these Terms, to the `, link('#/privacy', 'Privacy Policy'), ', and to the ', link('#/disclaimer', 'Safety Disclaimer'), ', which are part of these Terms. If you use the Service for an organization, you agree on its behalf and confirm you have authority to do so. If you do not agree, do not use the Service.')],
       ['service', 'What the Service is',
         p('The Service is a record-keeping tool. It helps training organizations and instructors schedule classes, check people in, record course results and track progress. C6 does not provide firearms training, instruction, range supervision, certification, licensing or legal advice, and does not employ, vet, certify or supervise any instructor, range officer, organization or participant.')],
       ['accounts', 'Accounts and eligibility',
@@ -171,7 +172,7 @@ export function disclaimerPage(el) {
     lead: 'Important limits on what this app is, and what it is not.',
     sections: [
       ['records', 'A record-keeping tool, not training',
-        p(`The ${APP} records classes, attendance and course results. ${COMPANY} does not provide firearms instruction, range safety supervision, certification or qualification, and is not responsible for how any class or range is run. Instructors, range officers and organizations are independent of C6 and solely responsible for their training, their ranges and the safety of everyone present.`)],
+        p(`${APP} records classes, attendance and course results. ${COMPANY} does not provide firearms instruction, range safety supervision, certification or qualification, and is not responsible for how any class or range is run. Instructors, range officers and organizations are independent of C6 and solely responsible for their training, their ranges and the safety of everyone present.`)],
       ['danger', 'Firearms are dangerous',
         caps('LIVE-FIRE TRAINING CARRIES A RISK OF SERIOUS INJURY OR DEATH. ALWAYS FOLLOW THE FUNDAMENTAL RULES OF FIREARM SAFETY, THE RULES OF YOUR RANGE, AND THE COMMANDS OF THE RANGE OFFICER. NOTHING IN THIS APP REPLACES QUALIFIED, IN-PERSON INSTRUCTION AND SUPERVISION.'),
         p('Do not use this app while handling a firearm. Scores should be entered by a person who is not shooting, or after the line is made safe.')],

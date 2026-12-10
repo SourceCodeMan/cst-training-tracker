@@ -1,7 +1,7 @@
 // Offline support for range days with bad Wi-Fi.
 // Network first for everything (so data is never stale while online); when the network is gone,
 // fall back to the last copy. API responses are cached only for GETs that succeeded.
-const VERSION = 'cst-v12';
+const VERSION = 'rangelogix-v13';
 const SHELL = ['/', '/index.html', '/styles.css', '/manifest.webmanifest', '/icon.svg', '/favicon.svg', '/img/hero.svg', '/js/main.js', '/js/api.js', '/js/util.js',
   '/js/views/auth.js', '/js/views/person.js', '/js/views/board.js', '/js/views/church.js', '/js/views/range.js', '/js/views/admin.js', '/js/views/marketing.js', '/js/views/sessions.js', '/js/views/legal.js'];
 

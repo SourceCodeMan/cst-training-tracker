@@ -23,5 +23,5 @@ setInterval(() => { purgeExpired(db); purgeArchived(db); }, 60 * 60 * 1000).unre
 
 const port = Number(process.env.PORT) || 3000;
 createApp({ db, secureCookies: process.env.COOKIE_SECURE === '1' }).listen(port, () => {
-  console.log(`Safety Team Training listening on http://localhost:${port}`);
+  console.log(`RangeLogix listening on http://localhost:${port}`);
 });
