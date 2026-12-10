@@ -22,6 +22,6 @@ purgeArchived(db);
 setInterval(() => { purgeExpired(db); purgeArchived(db); }, 60 * 60 * 1000).unref();
 
 const port = Number(process.env.PORT) || 3000;
-createApp({ db, secureCookies: process.env.COOKIE_SECURE === '1' }).listen(port, () => {
+createApp({ db, secureCookies: process.env.COOKIE_SECURE === '1', devBanner: process.env.DEV_BANNER === '1' }).listen(port, () => {
   console.log(`RangeLogix listening on http://localhost:${port}`);
 });

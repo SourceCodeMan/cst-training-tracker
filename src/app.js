@@ -7,7 +7,7 @@ const { makeStripe } = require('./stripe');
 const { makeSheetReader } = require('./sheetScan');
 const billingRoutes = require('./routes/billing');
 
-function createApp({ db, secureCookies = false, now = null, stripe = null, sheetReader = null } = {}) {
+function createApp({ db, secureCookies = false, now = null, stripe = null, sheetReader = null, devBanner = false } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -60,6 +60,18 @@ function createApp({ db, secureCookies = false, now = null, stripe = null, sheet
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
   app.get('/healthz', (_req, res) => { db.prepare('SELECT 1').get(); res.json({ ok: true }); });
+  // "Site under development" banner across the top of every page. On in production until
+  // DEV_BANNER=0 is set (see server.js); off by default so tests see the plain shell.
+  if (devBanner) {
+    const fs = require('node:fs');
+    const shellPath = path.join(__dirname, '..', 'public', 'index.html');
+    const banner = '<div class="dev-banner">Site under development</div>';
+    const sendShell = (_req, res) => {
+      const html = fs.readFileSync(shellPath, 'utf8').replace('<body>', `<body>\n  ${banner}`);
+      res.set('Cache-Control', 'public, max-age=0').type('html').send(html);
+    };
+    app.get(['/', '/index.html'], sendShell);
+  }
   app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'], maxAge: 0 }));
 
   // eslint-disable-next-line no-unused-vars

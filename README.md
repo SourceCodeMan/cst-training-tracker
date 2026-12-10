@@ -22,7 +22,7 @@ Mac/Linux:
 ```bash
 ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a-long-password' npm start
 ```
-Set `DATA_DIR` to keep the database elsewhere and `PORT` to change the port. `npm run backup` writes a consistent copy to `./backups/` (safe while the server runs).
+Set `DEV_BANNER=1` to show a "Site under development" banner across the top of every page (the Docker image turns it on; set `DEV_BANNER=0` to remove it). Set `DATA_DIR` to keep the database elsewhere and `PORT` to change the port. `npm run backup` writes a consistent copy to `./backups/` (safe while the server runs).
 
 ## What's here
 - **My Scores**: each participant's best per course, history, their own goal per course, and their organization's goal.

@@ -214,3 +214,7 @@ body.kiosk .site-foot { display: none; }
 .terms-ok { display: flex; gap: .6rem; align-items: flex-start; margin: .8rem 0; font-size: .95rem; }
 .terms-ok input { width: 22px; height: 22px; margin-top: .15rem; flex: none; }
 .legal section { scroll-margin-top: 96px; }
+
+/* "Site under development" banner, injected by the server when DEV_BANNER=1. */
+.dev-banner { background: #8A4B00; color: #fff; text-align: center; font-weight: 600; font-size: .95rem; padding: .4rem 1rem; }
+body.kiosk .dev-banner { display: none; }
