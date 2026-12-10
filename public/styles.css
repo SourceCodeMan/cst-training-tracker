@@ -216,5 +216,5 @@ body.kiosk .site-foot { display: none; }
 .legal section { scroll-margin-top: 96px; }
 
 /* "Site under development" banner, injected by the server when DEV_BANNER=1. */
-.dev-banner { background: #8A4B00; color: #fff; text-align: center; font-weight: 600; font-size: .95rem; padding: .4rem 1rem; }
+.dev-banner { background: #E00000; color: #fff; text-align: center; font-weight: 700; font-size: .95rem; padding: .4rem 1rem; }
 body.kiosk .dev-banner { display: none; }
