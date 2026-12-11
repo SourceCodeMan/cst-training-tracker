@@ -3,9 +3,10 @@
 // fall back to the last copy. API responses are cached only for GETs that succeeded, so a range
 // tablet that reloads with no signal can still open Range Entry and queue runs.
 // Signing out deletes these caches (see signOut in js/main.js), so a shared tablet keeps nothing.
-const VERSION = 'rangelogix-v17';
+const VERSION = 'rangelogix-v18';
 const SHELL = ['/', '/index.html', '/styles.css', '/manifest.webmanifest', '/icon.svg', '/favicon.svg', '/img/hero.svg', '/js/main.js', '/js/api.js', '/js/util.js',
-  '/js/views/auth.js', '/js/views/person.js', '/js/views/board.js', '/js/views/church.js', '/js/views/range.js', '/js/views/admin.js', '/js/views/marketing.js', '/js/views/sessions.js', '/js/views/legal.js'];
+  '/js/views/auth.js', '/js/views/person.js', '/js/views/board.js', '/js/views/church.js', '/js/views/range.js', '/js/views/admin.js', '/js/views/marketing.js', '/js/views/sessions.js', '/js/views/legal.js',
+  '/js/views/tracker.js', '/js/shotdetect.mjs'];
 // Never kept on the tablet: downloads, and billing/account responses nobody needs at the range.
 const NEVER_CACHE = /^\/api\/(billing|stripe|auth\/(?!me$))/;
 

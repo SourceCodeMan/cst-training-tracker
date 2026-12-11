@@ -16,6 +16,7 @@ const views = {
   church: () => import('./views/church.js').then((m) => m.churchPage),
   range: () => import('./views/range.js').then((m) => m.rangePage),
   admin: () => import('./views/admin.js').then((m) => m.adminPage),
+  tracker: () => import('./views/tracker.js').then((m) => m.trackerPage),
   reset: () => import('./views/auth.js').then((m) => m.resetPassword),
   kiosk: () => import('./views/board.js').then((m) => m.kioskBoard),
   privacy: () => import('./views/legal.js').then((m) => m.privacyPage),
@@ -75,6 +76,7 @@ function navItems() {
   if (me.boardVisible) items.push(['board', 'Team Board']);
   if (me.roles.orgAdminOf.length) items.push(['church/' + me.roles.orgAdminOf[0].id, me.roles.orgAdminOf.length > 1 ? 'My Organizations' : 'My Organization']);
   if (me.roles.admin || me.roles.scorer) items.push(['range', 'Range Entry']);
+  if (me.roles.participant) items.push(['tracker', 'Shot Tracker']); // personal; meant for the paid individual plan
   if (me.roles.admin) items.push(['admin', 'Admin']);
   return items;
 }

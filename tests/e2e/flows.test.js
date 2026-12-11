@@ -57,7 +57,7 @@ test('participant sees only their session on the board, and cannot open admin', 
   const page = await tabletPage(e2e);
   await signIn(page, e2e, 'tess@example.test', 'a-good-password');
   const tabs = await page.locator('.tabs a').allInnerTexts();
-  assert.deepEqual(tabs, ['My Scores', 'Team Board']);
+  assert.deepEqual(tabs, ['My Scores', 'Team Board', 'Shot Tracker']);
   await page.goto2('admin');
   await page.getByText('Admins only').waitFor();
   await page.goto2('board');

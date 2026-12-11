@@ -282,6 +282,25 @@ const MIGRATIONS = [
   // v9: record when each account accepted the Terms of Use and Privacy Policy, and which version.
   `ALTER TABLE users ADD COLUMN terms_accepted_at TEXT;
    ALTER TABLE users ADD COLUMN terms_version TEXT;`,
+  // v10: Shot Tracker (personal). A target session from the phone camera: numbered shots (x, y as 0..1 of the
+  // photo), the still photo (JPEG data URL) and a few notes. Belongs to the account and goes with it.
+  `
+  CREATE TABLE target_sessions (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    distance TEXT,
+    gun TEXT,
+    notes TEXT,
+    shots TEXT NOT NULL DEFAULT '[]',
+    photo TEXT,
+    photo_w INTEGER,
+    photo_h INTEGER,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT
+  );
+  CREATE INDEX target_sessions_user ON target_sessions(user_id, created_at);
+  `,
 ];
 // Bump when the Terms of Use or Privacy Policy change in a way people must accept again.
 const TERMS_VERSION = '2026-12-09-draft';
