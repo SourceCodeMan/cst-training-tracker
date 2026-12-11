@@ -28,9 +28,9 @@ final class RangeEntryUITests: XCTestCase {
         waitForLabel(app.staticTexts["timerStatus"], contains: "Connected to demo timer")
 
         app.buttons["startTimer"].tap()
-        // Live, shot by shot, then the final time once the timer stops.
-        XCTAssertTrue(app.webViews.staticTexts["final 0.95"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.webViews.staticTexts["final 2.07"].waitForExistence(timeout: 10))
+        // Shots land about half a second apart, faster than UI tests can look, so check the final time
+        // here; DemoTimerTests checks the live, shot-by-shot updates.
+        XCTAssertTrue(app.webViews.staticTexts["final 2.07"].waitForExistence(timeout: 15))
         waitForLabel(app.staticTexts["timerString"], contains: "2.07 s, 3 shots (done)")
         XCTAssertTrue(app.webViews.staticTexts["shots 3"].exists)
 
