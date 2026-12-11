@@ -1,5 +1,10 @@
 name: CI
-on: [push, pull_request]
+on:
+  # The iPad app has its own workflow (ipad.yml); its changes don't need the site's 20-minute suite.
+  push:
+    paths-ignore: ['ipad/**', '.github/workflows/ipad.yml']
+  pull_request:
+    paths-ignore: ['ipad/**', '.github/workflows/ipad.yml']
 jobs:
   test:
     runs-on: ubuntu-latest

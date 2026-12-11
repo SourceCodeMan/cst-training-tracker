@@ -1,0 +1,83 @@
+# The Xcode project is generated from this file with XcodeGen (brew install xcodegen; xcodegen),
+# so there's no hand-merged .xcodeproj in git. CI does the same.
+name: RangeLogixTimer
+options:
+  bundleIdPrefix: com.rangelogix
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+    CODE_SIGN_STYLE: Automatic
+targets:
+  RangeLogixTimer:
+    type: application
+    platform: iOS
+    sources:
+      - path: RangeLogixTimer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rangelogix.timer
+        PRODUCT_NAME: RangeLogix Timer
+        PRODUCT_MODULE_NAME: RangeLogixTimer
+        TARGETED_DEVICE_FAMILY: "2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: RangeLogixTimer/Info.plist
+        SITE_URL: https://rangelogix.com
+    info:
+      path: RangeLogixTimer/Info.plist
+      properties:
+        CFBundleDisplayName: RangeLogix
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        RLSiteURL: $(SITE_URL)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: ""
+        UIRequiresFullScreen: true
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: true
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSBluetoothAlwaysUsageDescription: RangeLogix connects to your shot timer over Bluetooth so each string's time goes straight into Range Entry.
+        NSCameraUsageDescription: RangeLogix uses the camera for target photos and the live Shot Tracker.
+        ITSAppUsesNonExemptEncryption: false
+  RangeLogixTimerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [RangeLogixTimerTests]
+    dependencies:
+      - target: RangeLogixTimer
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "2"
+  RangeLogixTimerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [RangeLogixTimerUITests]
+    dependencies:
+      - target: RangeLogixTimer
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "2"
+        TEST_TARGET_NAME: RangeLogixTimer
+schemes:
+  RangeLogixTimer:
+    build:
+      targets:
+        RangeLogixTimer: all
+    test:
+      config: Debug
+      targets: [RangeLogixTimerTests, RangeLogixTimerUITests]
+    archive:
+      config: Release

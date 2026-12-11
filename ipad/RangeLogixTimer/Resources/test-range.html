@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- A stand-in for the site's Range Entry, used by the UI tests (launch argument -siteURL test).
+     The id and the input event match public/js/views/range.js. -->
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Range Entry (test)</title></head>
+<body style="font-family:-apple-system;font-size:24px;padding:2em">
+<h1>Range Entry (test page)</h1>
+<label>Raw time <input id="raw-time" aria-label="Raw time in seconds" inputmode="decimal" placeholder="0.00"></label>
+<p>Final: <span id="final">none</span></p>
+<p>Shots: <span id="shots">0</span></p>
+<p><button onclick="document.getElementById('c').textContent = confirm('Delete this run?') ? 'yes' : 'no'">Ask</button> <span id="c">-</span></p>
+<script>
+  document.getElementById('raw-time').addEventListener('input', function (e) {
+    document.getElementById('final').textContent = 'final ' + e.target.value;
+  });
+  window.addEventListener('rangelogix-timer', function (e) {
+    document.getElementById('shots').textContent = 'shots ' + e.detail.shots.length;
+  });
+</script>
+</body></html>

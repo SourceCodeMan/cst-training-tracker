@@ -1,0 +1,99 @@
+name: iPad app
+
+on:
+  push:
+    paths: ['ipad/**', '.github/workflows/ipad.yml']
+  pull_request:
+    paths: ['ipad/**', '.github/workflows/ipad.yml']
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: 'Also sign and upload a build to TestFlight'
+        type: boolean
+        default: false
+
+defaults:
+  run:
+    working-directory: ipad
+
+jobs:
+  test:
+    name: Build and test (iPad simulator)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          xcodebuild -version
+          brew install xcodegen
+      - name: Generate the Xcode project
+        run: xcodegen
+      - name: Pick an iPad simulator
+        run: |
+          ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in d if "iOS" in k), key=lambda k: [int(x) for x in k.split("iOS-")[1].split("-")])
+          for k in reversed(ios):
+              pads = [x for x in d[k] if x["name"].startswith("iPad")]
+              if pads:
+                  print(pads[0]["udid"]); print(pads[0]["name"], k, file=sys.stderr); break
+          ')
+          echo "SIM=$ID" >> "$GITHUB_ENV"
+      - name: Unit and UI tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project RangeLogixTimer.xcodeproj -scheme RangeLogixTimer \
+            -destination "id=$SIM" -resultBundlePath build/Tests.xcresult \
+            CODE_SIGNING_ALLOWED=NO | tail -n 200
+      - name: Screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-test-results
+          path: ipad/build/Tests.xcresult
+          retention-days: 14
+
+  testflight:
+    name: Upload to TestFlight
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && inputs.testflight
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          brew install xcodegen
+      - name: Check the signing secrets
+        run: |
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 DEVELOPMENT_TEAM; do
+            [ -n "${!v}" ] || { echo "::error::Missing repository secret for $v"; exit 1; }
+          done
+      - name: Generate the Xcode project
+        run: xcodegen
+      - name: Archive and upload
+        run: |
+          set -o pipefail
+          KEY="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s' "$ASC_KEY_P8" > "$KEY"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild archive \
+            -project RangeLogixTimer.xcodeproj -scheme RangeLogixTimer \
+            -destination 'generic/platform=iOS' -archivePath build/RangeLogixTimer.xcarchive \
+            DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            "${AUTH[@]}" | tail -n 100
+          /usr/libexec/PlistBuddy -c "Add :teamID string $DEVELOPMENT_TEAM" ExportOptions.plist
+          xcodebuild -exportArchive \
+            -archivePath build/RangeLogixTimer.xcarchive -exportOptionsPlist ExportOptions.plist \
+            -exportPath build/export "${AUTH[@]}" | tail -n 100
+          rm -f "$KEY"
