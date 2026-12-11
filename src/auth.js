@@ -52,12 +52,12 @@ function sessionMiddleware(db) {
     const token = parseCookies(req.headers.cookie)[COOKIE];
     req.sessionToken = token || null;
     if (token) {
-      const row = db.prepare(`SELECT u.id,u.email,u.name,u.is_admin,u.is_scorer,u.is_instructor,u.business_name,s.expires_at FROM sessions s
+      const row = db.prepare(`SELECT u.id,u.email,u.name,u.is_admin,u.is_scorer,u.is_instructor,u.business_name,u.view_role,s.expires_at FROM sessions s
         JOIN users u ON u.id=s.user_id WHERE s.token_hash=?`).get(sha(token));
       if (row && row.expires_at > new Date().toISOString()) {
         const orgs = db.prepare('SELECT o.id,o.name FROM org_admins a JOIN orgs o ON o.id=a.org_id WHERE a.user_id=? ORDER BY o.name').all(row.id);
         const person = db.prepare('SELECT * FROM people WHERE user_id=?').get(row.id) || null;
-        req.user = { id: row.id, email: row.email, name: row.name, is_admin: !!row.is_admin, is_scorer: !!row.is_scorer, is_instructor: !!row.is_instructor, business_name: row.business_name, orgAdminOf: orgs, person };
+        req.user = { id: row.id, email: row.email, name: row.name, is_admin: !!row.is_admin, is_scorer: !!row.is_scorer, is_instructor: !!row.is_instructor, business_name: row.business_name, view_role: row.view_role, orgAdminOf: orgs, person };
       }
     }
     next();

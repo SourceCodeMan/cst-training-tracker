@@ -2,7 +2,8 @@ import { h, clear, toast, modal } from './util.js';
 import * as A from './api.js';
 import { siteFooter } from './views/legal.js';
 
-export const state = { me: null, programName: 'RangeLogix' };
+// state.me is the account as the app shows it (narrowed to the "Viewing as" role); state.realMe is everything they hold.
+export const state = { me: null, realMe: null, programName: 'RangeLogix' };
 
 const views = {
   home: () => import('./views/marketing.js').then((m) => m.homePage),
@@ -46,8 +47,78 @@ export async function refreshMe() {
     if (!r) throw e;
     state.offline = true;
   }
-  state.me = r.user; state.programName = r.programName || state.programName;
+  setMe(r.user); state.programName = r.programName || state.programName;
   document.title = state.programName;
+}
+
+/* ---------- "Viewing as": act in one role at a time ---------- */
+
+const ROLE_LABELS = { admin: 'Admin', instructor: 'Instructor', leader: 'Organization leader', officer: 'Range officer', shooter: 'Shooter', all: 'All my roles' };
+
+/** The roles this account actually holds, in the order the switcher lists them. */
+export function heldRoles(me) {
+  if (!me) return [];
+  const out = [];
+  // The admin is staff on every session by virtue of being admin; that alone doesn't make them an instructor or range officer.
+  const staffAs = (role) => !me.roles.admin && (me.sessions || []).some((x) => x.role === role);
+  if (me.roles.admin) out.push('admin');
+  if (me.roles.ownInstructor || staffAs('instructor')) out.push('instructor');
+  if (me.roles.orgAdminOf.length) out.push('leader');
+  if (staffAs('officer')) out.push('officer');
+  if (me.roles.participant) out.push('shooter');
+  return out;
+}
+
+/** Choices for the switcher: an admin's Admin view already shows everything; anyone else gets "All my roles". */
+export function viewChoices(me) {
+  const held = heldRoles(me);
+  if (held.length < 2) return [];
+  return me.roles.admin ? held : ['all', ...held];
+}
+
+/** The role being viewed right now ('all' or 'admin' mean everything they hold). */
+export function currentView(me) {
+  const choices = viewChoices(me);
+  return me && choices.includes(me.viewRole) ? me.viewRole : (choices[0] || 'all');
+}
+
+/** The account narrowed to one role. Only what the app shows changes; the server still checks real roles. */
+export function applyView(me) {
+  const view = currentView(me);
+  if (!me || view === 'all' || view === 'admin') return me;
+  const none = { ...me.roles, admin: false, instructor: false, ownInstructor: false, scorer: false, orgAdminOf: [], participant: false };
+  const asRole = (role) => (me.sessions || []).map((x) => ({ ...x, role: x.role === 'instructor' || x.role === 'officer' ? role : x.role }));
+  if (view === 'shooter') return { ...me, roles: { ...none, participant: true }, sessions: asRole('member') };
+  if (view === 'leader') return { ...me, roles: { ...none, orgAdminOf: me.roles.orgAdminOf }, sessions: asRole('member') };
+  if (view === 'officer') return { ...me, roles: { ...none, scorer: true }, sessions: asRole('officer') };
+  if (view === 'instructor') return { ...me, roles: { ...none, instructor: true, ownInstructor: me.roles.ownInstructor, scorer: true },
+    sessions: (me.sessions || []).map((x) => ({ ...x, role: x.role === 'officer' ? 'member' : x.role })) };
+  return me;
+}
+
+function setMe(user) { state.realMe = user || null; state.me = user ? applyView(user) : null; }
+
+/** Switch the role being viewed, remember it on the account, and open that role's home page. */
+export async function switchView(role) {
+  const real = state.realMe;
+  if (!real) return;
+  const saved = role === 'all' || (role === 'admin' && real.roles.admin) ? null : role;
+  real.viewRole = saved;
+  setMe(real);
+  try { const c = JSON.parse(localStorage.getItem(ME_KEY) || 'null'); if (c && c.user) { c.user.viewRole = saved; localStorage.setItem(ME_KEY, JSON.stringify(c)); } } catch { /* ignore */ }
+  A.post('/auth/view-role', { role: saved }).catch(() => { /* offline: kept on this device until next sign-in */ });
+  toast('Viewing as ' + ROLE_LABELS[role]);
+  navigate('#/' + defaultRoute());
+}
+
+function viewSwitcher(cls) {
+  const me = state.realMe, choices = viewChoices(me);
+  if (!choices.length) return null;
+  const cur = currentView(me);
+  const sel = h('select', { class: 'view-as', 'aria-label': 'Viewing as', onchange: () => switchView(sel.value) },
+    choices.map((c) => h('option', { value: c, selected: c === cur }, ROLE_LABELS[c])));
+  return h('label', { class: cls || 'view-as-box', title: 'Pick the role you are acting in right now. It changes what you see, not what you are allowed to do.' },
+    h('span', null, 'Viewing as'), sel);
 }
 
 export const navigate = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
@@ -55,6 +126,9 @@ export const navigate = (hash) => { if (location.hash === hash) render(); else l
 function defaultRoute() {
   const me = state.me;
   if (!me) return 'home';
+  const view = currentView(state.realMe);
+  if (view === 'shooter') return 'me';
+  if (view === 'officer') return 'range';
   if (runsSessions(me) && !me.roles.admin) return 'sessions';
   if (me.roles.participant) return 'me';
   if (me.roles.orgAdminOf.length) return 'church/' + me.roles.orgAdminOf[0].id;
@@ -65,8 +139,8 @@ function defaultRoute() {
 /** Instructors, their delegates and co-instructors, and the program admin run sessions. */
 export const runsSessions = (me) => !!me && (me.roles.admin || me.roles.instructor || (me.sessions || []).some((x) => x.role === 'instructor'));
 
-function navItems() {
-  const me = state.me, items = [];
+function navItems(me = state.me) {
+  const items = [];
   if (!me) {
     items.push(['home', 'Home'], ['pricing', 'Pricing'], ['login', 'Sign in'], ['signup', 'Create account']);
     return items;
@@ -82,7 +156,7 @@ function navItems() {
 }
 
 function accountDialog() {
-  const me = state.me;
+  const me = state.realMe;
   const cur = h('input', { type: 'password', autocomplete: 'current-password' }), nxt = h('input', { type: 'password', autocomplete: 'new-password' });
   const err = h('div', { class: 'error', role: 'alert' });
   const delPw = h('input', { type: 'password', placeholder: 'Your password', 'aria-label': 'Password to confirm deletion', style: 'flex:1' });
@@ -91,6 +165,8 @@ function accountDialog() {
     h('p', null, [me.roles.participant && h('span', { class: 'badge' }, 'Participant'), ' ', me.roles.orgAdminOf.length > 0 && h('span', { class: 'badge' }, 'Organization admin'), ' ', runsSessions(me) && h('span', { class: 'badge' }, 'Instructor'), ' ', me.roles.scorer && !runsSessions(me) && h('span', { class: 'badge' }, 'Range officer'), ' ', me.roles.admin && h('span', { class: 'badge' }, 'Admin')]),
     !me.roles.participant && h('button', { class: 'btn secondary', onclick: async () => { await A.post('/auth/participant'); await refreshMe(); toast('You now have a My Scores page'); document.querySelector('.modal-bg')?.remove(); navigate('#/me'); } }, 'Add me as a participant'),
     me.roles.participant && !me.person.org && h('div', { style: 'margin-top:1rem' }, h('h3', null, 'Join your organization'), joinRow(() => document.querySelector('.modal-bg')?.remove())),
+    viewChoices(me).length > 0 && h('div', { style: 'margin-top:1rem' }, viewSwitcher('field view-as-field'),
+      h('p', { class: 'small muted', style: 'margin:.2rem 0 0' }, 'Pick the role you are acting in right now, for example Shooter when you just want to practice. It changes what you see, not what you are allowed to do.')),
     rolesCard(me),
     h('h3', { style: 'margin-top:1rem' }, 'Change password'),
     h('label', { class: 'field' }, h('span', null, 'Current password'), cur),
@@ -145,6 +221,7 @@ function shell(route) {
     h('a', { class: 'brand', href: '#/' }, me && me.brand ? h('img', { class: 'church-logo', src: me.brand.logo_url, alt: me.brand.name + ' logo' }) : h('img', { class: 'app-mark', src: '/icon.svg', alt: '', width: 36, height: 36 }), h('span', null, state.programName)),
     h('nav', { class: 'tabs', 'aria-label': 'Main' }, items.map(([r, label]) => h('a', { href: '#/' + r, 'aria-current': cur && cur[0] === r ? 'page' : null }, label))),
     me && h('div', { class: 'userbox' },
+      viewSwitcher(),
       h('button', { class: 'btn light small', onclick: accountDialog }, me.name.split(' ')[0]),
       h('button', { class: 'btn light small', onclick: feedbackDialog }, 'Feedback'),
       h('button', { class: 'btn light small', onclick: signOut }, 'Sign out')));
@@ -173,7 +250,7 @@ async function signOut() {
     toast('Signed out on this tablet. It will finish signing out when the signal is back.');
   }
   await clearDeviceData();
-  state.me = null; state.offline = false;
+  setMe(null); state.offline = false;
   navigate('#/login');
 }
 
@@ -186,6 +263,8 @@ export async function render() {
   const needsAuth = !['home', 'pricing', 'login', 'signup', 'reset', 'privacy', 'terms', 'disclaimer'].includes(name);
   if (needsAuth && !state.me) { location.hash = '#/login'; return; }
   if (!views[name]) { location.hash = '#/' + defaultRoute(); return; }
+  // A page that belongs to another of their roles: go to this role's home instead of showing "not allowed".
+  if (state.me && ['admin', 'range', 'sessions'].includes(name) && !navItems().some(([r]) => r === name) && navItems(state.realMe).some(([r]) => r === name)) { location.hash = '#/' + defaultRoute(); return; }
   const main = shell(parts.join('/'));
   document.body.classList.toggle('kiosk', name === 'kiosk');
   main.before(h('div', { id: 'offline-banner', class: 'queue noprint', style: 'margin:0;border-radius:0', role: 'status' }, 'Offline \u2014 showing the last data this tablet saw. Range entries will sync when the connection is back.'));
@@ -201,7 +280,7 @@ export async function render() {
     main.focus({ preventScroll: true });
   } catch (e) {
     if (token !== renderToken) return;
-    if (e.status === 401) { state.me = null; await refreshMe(); location.hash = '#/login'; return; }
+    if (e.status === 401) { setMe(null); await refreshMe(); location.hash = '#/login'; return; }
     clear(main).append(h('div', { class: 'card' }, h('h1', null, 'Something went wrong'), h('p', { class: 'error' }, e.message), h('button', { class: 'btn', onclick: render }, 'Try again')));
   }
 }

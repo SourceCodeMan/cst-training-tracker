@@ -7,6 +7,8 @@ const billing = require('../billing');
 const realm = require('../realm');
 const { assertAccountDeletable } = require('../accountDeletion');
 
+const VIEW_ROLES = ['admin', 'instructor', 'leader', 'officer', 'shooter'];
+
 function meView(db, user) {
   if (!user) return null;
   const s = getSettings(db);
@@ -28,7 +30,8 @@ function meView(db, user) {
       role: runs.has(x.id) ? 'instructor' : staff.has(x.id) ? 'officer' : 'member' })) : [];
   return {
     id: user.id, name: user.name, email: user.email, brand, business_name: user.business_name || null,
-    roles: { admin: user.is_admin, instructor: !!user.is_instructor || user.is_admin, scorer: user.is_admin || staff.size > 0, orgAdminOf: user.orgAdminOf, participant: !!person },
+    roles: { admin: user.is_admin, instructor: !!user.is_instructor || user.is_admin, ownInstructor: !!user.is_instructor, scorer: user.is_admin || staff.size > 0, orgAdminOf: user.orgAdminOf, participant: !!person },
+    viewRole: user.view_role || null,
     person,
     sessions,
     boardVisible: user.is_admin || sessions.length > 0,
@@ -91,7 +94,7 @@ module.exports = (ctx) => {
   });
 
   function loadMe(dbh, userId) {
-    const row = dbh.prepare('SELECT id,email,name,is_admin,is_scorer,is_instructor,business_name FROM users WHERE id=?').get(userId);
+    const row = dbh.prepare('SELECT id,email,name,is_admin,is_scorer,is_instructor,business_name,view_role FROM users WHERE id=?').get(userId);
     const orgs = dbh.prepare('SELECT o.id,o.name FROM org_admins a JOIN orgs o ON o.id=a.org_id WHERE a.user_id=? ORDER BY o.name').all(userId);
     const person = dbh.prepare('SELECT * FROM people WHERE user_id=?').get(userId) || null;
     return { user: meView(dbh, { ...row, is_admin: !!row.is_admin, is_scorer: !!row.is_scorer, is_instructor: !!row.is_instructor, orgAdminOf: orgs, person }) };
@@ -196,6 +199,15 @@ module.exports = (ctx) => {
   r.post('/instructor', requireUser, (req, res) => {
     makeInstructor(req.user.id, str(req.body.business_name, 100) || null);
     res.json({ ok: true, ...loadMe(db, req.user.id) });
+  });
+
+  // "Viewing as": the role this person is acting in right now. Only changes what the app shows them;
+  // every permission check still uses the roles they actually hold. Empty = all of their roles.
+  r.post('/view-role', requireUser, (req, res) => {
+    const role = req.body.role == null || req.body.role === '' ? null : String(req.body.role);
+    if (role !== null && !VIEW_ROLES.includes(role)) throw bad('Unknown role');
+    db.prepare('UPDATE users SET view_role=? WHERE id=?').run(role, req.user.id);
+    res.json({ ok: true, viewRole: role });
   });
 
   // A participant who signed up without a code can join a church later.

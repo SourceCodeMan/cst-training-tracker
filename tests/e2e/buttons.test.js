@@ -92,6 +92,12 @@ async function press(page, hash, ctrl) {
   if (target.current) return { outcome: 'pass', detail: 'tab for the page already open' };
   // A link to another site (c6ellc.com, stripe.com, ...): opening it would only test that site's speed.
   if (/^https?:\/\//.test(target.href) && !target.href.startsWith(e2e.base)) return { outcome: 'pass', detail: 'link to another site: ' + target.href };
+  // Mail and phone links are checked, not clicked: clicking hands them to the computer's mail app (Outlook pops up).
+  if (/^(mailto|tel|sms):/i.test(target.href)) {
+    const [scheme, rest] = [target.href.split(':')[0].toLowerCase(), decodeURIComponent(target.href.slice(target.href.indexOf(':') + 1).split('?')[0])];
+    const ok = scheme === 'mailto' ? /^[^\s@,]+@[^\s@,]+\.[a-z]{2,}$/i.test(rest) : /^\+?[0-9 ().-]{7,}$/.test(rest);
+    return ok ? { outcome: 'pass', detail: scheme + ' link is well formed (not opened): ' + rest } : { outcome: 'fail', detail: 'broken ' + scheme + ' link: ' + target.href };
+  }
   page.errors.length = 0;
   const server5xx = [], calls = [];
   const onResp = (r) => { if (r.url().includes('/api/')) { calls.push(`${r.request().method()} ${new URL(r.url()).pathname} ${r.status()}`); if (r.status() >= 500) server5xx.push(`${r.status()} ${r.url()}`); } };
