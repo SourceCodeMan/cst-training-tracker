@@ -301,6 +301,9 @@ const MIGRATIONS = [
   );
   CREATE INDEX target_sessions_user ON target_sessions(user_id, created_at);
   `,
+  // v11: the role someone with several roles is acting in right now ("Viewing as"). Changes what the app shows,
+  // never what they may do. NULL = everything they hold.
+  `ALTER TABLE users ADD COLUMN view_role TEXT;`,
 ];
 // Bump when the Terms of Use or Privacy Policy change in a way people must accept again.
 const TERMS_VERSION = '2026-12-09-draft';
