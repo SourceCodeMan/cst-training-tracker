@@ -19,7 +19,7 @@ defaults:
 jobs:
   test:
     name: Build and test (iPad simulator)
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -61,7 +61,7 @@ jobs:
     name: Upload to TestFlight
     needs: test
     if: github.event_name == 'workflow_dispatch' && inputs.testflight
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 45
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
