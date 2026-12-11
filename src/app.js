@@ -33,6 +33,8 @@ function createApp({ db, secureCookies = false, now = null, stripe = null, sheet
 
   // The PractiScore upload is base64 in JSON, so that route gets a bigger limit.
   app.use('/api/admin/import', express.json({ limit: '40mb' }));
+  // Shot Tracker saves carry the target photo.
+  app.use('/api/tracker', express.json({ limit: '4mb' }));
   app.use(express.json({ limit: '200kb' }));
 
   // CSRF defence in depth: cookies are SameSite=Lax, and state-changing requests must be JSON
@@ -56,6 +58,7 @@ function createApp({ db, secureCookies = false, now = null, stripe = null, sheet
   app.use('/api/admin/import', require('./routes/imports')(ctx));
   app.use('/api', require('./routes/classes')(ctx));
   app.use('/api', require('./routes/sessions')(ctx));
+  app.use('/api/tracker', require('./routes/tracker')(ctx));
   app.use('/api', billingRoutes.routes(ctx));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
