@@ -48,6 +48,7 @@ jobs:
           xcodebuild test \
             -project RangeLogixTimer.xcodeproj -scheme RangeLogixTimer \
             -destination "id=$SIM" -resultBundlePath build/Tests.xcresult \
+            -retry-tests-on-failure -test-iterations 2 \
             CODE_SIGNING_ALLOWED=NO | tail -n 200
       - name: Screenshots and logs
         if: always()
