@@ -22,8 +22,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rangelogix.timer
-        PRODUCT_NAME: RangeLogix Timer
-        PRODUCT_MODULE_NAME: RangeLogixTimer
         TARGETED_DEVICE_FAMILY: "2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
