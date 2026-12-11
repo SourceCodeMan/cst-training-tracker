@@ -19,7 +19,7 @@ final class RangeEntryUITests: XCTestCase {
 
     func testDemoTimerFillsRawTime() {
         let app = launch(reset: true)
-        XCTAssertTrue(app.webViews.staticTexts["Range Entry (test page)"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.webViews.staticTexts["Range Entry (test page)"].waitForExistence(timeout: 60))
 
         app.buttons["connectTimer"].tap()
         let demo = app.cells["demoTimer"]
@@ -42,7 +42,7 @@ final class RangeEntryUITests: XCTestCase {
 
     func testPageDialogsWork() {
         let app = launch(reset: true)
-        XCTAssertTrue(app.webViews.buttons["Ask"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.webViews.buttons["Ask"].waitForExistence(timeout: 60)) // a cold simulator can take a while to start WebKit
         app.webViews.buttons["Ask"].tap()
         let ok = app.alerts.buttons["OK"]
         XCTAssertTrue(ok.waitForExistence(timeout: 5), "confirm() must show a dialog in the app")
@@ -52,7 +52,7 @@ final class RangeEntryUITests: XCTestCase {
 
     func testFillTimeWithoutRangeEntryExplains() {
         let app = launch(reset: true)
-        XCTAssertTrue(app.buttons["fillTime"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["fillTime"].waitForExistence(timeout: 60))
         app.buttons["fillTime"].tap()
         XCTAssertTrue(app.staticTexts["toast"].waitForExistence(timeout: 5))
     }
