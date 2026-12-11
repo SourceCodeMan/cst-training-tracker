@@ -68,3 +68,51 @@ test('live tracking numbers each new hole, then the photo is checked and saved',
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('Close (live) and Discard (photo review) ask first, and their confirm dialogs are on top and work', async () => {
+  const context = await browser.newContext({ viewport: { width: 360, height: 780 }, hasTouch: true, permissions: ['camera'] });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(srv.base + '/#/login');
+  await page.getByLabel('Email').fill('shooter@example.test');
+  await page.getByLabel('Password').fill('demo-password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'Shot Tracker' }).click();
+
+  const startWithOneShot = async () => {
+    await page.getByRole('button', { name: 'Start live tracking' }).click();
+    await page.getByRole('button', { name: 'Start tracking' }).click();
+    const box = await page.locator('.tl-view').boundingBox();
+    await page.mouse.click(box.x + box.width * 0.1, box.y + box.height / 2);
+    await page.locator('.tl-count', { hasText: /^1$/ }).waitFor();
+  };
+  const confirmVisible = async (label) => {
+    const btn = page.locator('.modal-bg').getByRole('button', { name: label, exact: true });
+    await btn.waitFor();
+    // On top of the full-screen tracker, not hidden behind it.
+    const onTop = await btn.evaluate((b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); });
+    assert.ok(onTop, label + ' confirm button is on top');
+    return btn;
+  };
+
+  // Live screen: Close with a shot asks, Cancel keeps tracking, Close ends it.
+  await startWithOneShot();
+  await page.locator('.tl-top').getByRole('button', { name: /Close/ }).click();
+  await page.locator('.modal-bg').getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await page.locator('.tracker-live').count(), 1, 'still tracking after Cancel');
+  await page.locator('.tl-top').getByRole('button', { name: /Close/ }).click();
+  await (await confirmVisible('Close')).click();
+  await page.locator('.tracker-live').waitFor({ state: 'detached' });
+
+  // Review screen: Discard asks, then closes it.
+  await startWithOneShot();
+  await page.getByRole('button', { name: 'Photo & finish' }).click();
+  await page.getByRole('heading', { name: 'Check your target' }).waitFor();
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await (await confirmVisible('Discard')).click();
+  await page.locator('.tracker-review').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Start live tracking' }).click({ trial: true }); // page usable again
+  assert.deepEqual(errors, []);
+  await context.close();
+});

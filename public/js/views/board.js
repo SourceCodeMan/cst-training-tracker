@@ -86,10 +86,20 @@ export function sessionPicker(data, onChange) {
 }
 
 /** Shown instead of a board when someone is in no session yet. */
+/** What their board will look like once they train in a class: every course, all blank so far. */
+function previewBoard(data, me) {
+  const rows = [{ name: me.name + ' (you)', mine: true, org_name: (me.person && me.person.org && me.person.org.name) || null, cells: Object.fromEntries(data.items.map((it) => [it.key, {}])) }];
+  return h('div', { class: 'board-preview' },
+    h('h2', null, 'Your Team Board'),
+    h('p', { class: 'muted' }, 'Once you train in a class, your times and scores fill in here next to everyone in your session. Every blank is a course you haven\u2019t shot with a class yet.'),
+    boardTable({ ...data, rows, summary: summarizeRows(rows, data.items), scope: { type: 'team' } }, { hidePermits: true }),
+    h('div', { style: 'margin-top:.6rem' }, legend()));
+}
+
 export function noSessionCard() {
   const code = h('input', { placeholder: 'Session code (optional)', 'aria-label': 'Session code', autocapitalize: 'characters', style: 'flex:1' });
-  return h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'You’re not in a session yet'),
-    h('p', null, 'Boards show the people in your training sessions. You join one when your instructor adds you or your organization. Some instructors also hand out a session code:'),
+  return h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'You’re not in a class yet'),
+    h('p', null, 'Take a class with an instructor to get scored on every course and see how you stack up. You join one when your instructor adds you or your organization. Some instructors also hand out a session code:'),
     h('div', { class: 'row' }, code, h('button', { class: 'btn', onclick: async () => {
       try { await A.post('/sessions/enroll', { code: code.value }); const m = await import('../main.js'); await m.refreshMe(); toast('You joined the session'); m.render(); } catch (e) { toast(e.message, true); }
     } }, 'Join session')));
@@ -141,7 +151,7 @@ export async function teamBoard(el) {
   const query = () => `sort=${encodeURIComponent(sort)}&dir=${dir}${session ? '&session=' + session : ''}${scope === 'mine' ? '&org=' + mine.id : ''}`;
   async function load() {
     data = await A.get('/board?' + query());
-    if (data.session == null) { clear(el).append(noSessionCard()); return; }
+    if (data.session == null) { clear(el).append(noSessionCard(), previewBoard(data, me)); return; }
     session = String(data.session);
     title.textContent = `${data.sessionName} · ${data.programName}`;
     const churches = [...new Set(data.rows.map((r) => r.org_name || 'Independent'))].sort();
