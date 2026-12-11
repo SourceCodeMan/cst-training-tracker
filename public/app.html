@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RangeLogix Timer app for Android and Fire tablets</title>
+  <meta name="description" content="Connect a Bluetooth shot timer to RangeLogix. Times go straight into Range Entry. For Android phones and tablets and Amazon Fire tablets.">
+  <link rel="icon" href="/icon.svg">
+  <style>
+    :root { --ink: #11251F; --pine: #193C32; --copper: #87421E; --mint: #FFBC78; --bg: #F8F4EA; --card: #FFFDF7; --muted: #51655B; --line: #C9D5CC; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.45; }
+    header { background: var(--ink); color: #fff; padding: .8rem 1.2rem; display: flex; align-items: center; gap: .7rem; }
+    header a { color: #fff; text-decoration: none; font-weight: 700; display: flex; align-items: center; gap: .6rem; }
+    main { max-width: 760px; margin: 0 auto; padding: 1.5rem 1.2rem 3rem; }
+    .kicker { color: var(--copper); font-weight: 800; text-transform: uppercase; letter-spacing: .08em; font-size: .85rem; margin: 0; }
+    h1 { font-size: 2rem; line-height: 1.15; margin: .3rem 0 .6rem; }
+    h2 { margin-top: 2rem; font-size: 1.3rem; }
+    .lead { font-size: 1.15rem; color: var(--muted); }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.1rem 1.3rem; margin: 1rem 0; }
+    .btn { display: inline-block; background: var(--mint); color: var(--ink); font-weight: 800; font-size: 1.15rem; padding: .9rem 1.6rem; border-radius: 10px; text-decoration: none; }
+    .small { font-size: .9rem; color: var(--muted); }
+    .cols { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+    .cols .card { margin: 0; }
+    ol li, ul li { margin: .35rem 0; }
+    code { background: #E6EFE8; padding: .05rem .3rem; border-radius: 4px; word-break: break-all; }
+    footer { text-align: center; padding: 1.5rem; font-size: .9rem; color: var(--muted); }
+    footer a, main a { color: var(--copper); }
+  </style>
+</head>
+<body>
+  <header><a href="/"><img src="/icon.svg" alt="" width="32" height="32"> RangeLogix</a></header>
+  <main>
+    <p class="kicker">Android phones and tablets · Amazon Fire tablets</p>
+    <h1>RangeLogix Timer app</h1>
+    <p class="lead">Connect your Bluetooth shot timer to RangeLogix. When a shooter finishes a string, the time goes straight into Range Entry. The range officer checks it and taps Save.</p>
+
+    <div class="card">
+      <p><a class="btn" href="/downloads/RangeLogixTimer.apk" download>Download the app (Android, 0.7 MB)</a></p>
+      <p class="small">Version 0.1.0 (early test release) · Android 7.1 or newer, including Fire OS 6, 7 and 8 · Not in an app store yet, so your device will ask you to allow the install.</p>
+    </div>
+
+    <h2>What it does</h2>
+    <ul>
+      <li>Opens RangeLogix full screen, signed in as you, with a timer bar along the top.</li>
+      <li>Finds your timer over Bluetooth. Pick it once and the app reconnects by itself.</li>
+      <li>Fills in the raw time on Range Entry as each shot lands, then checks it against the timer's full string when the timer stops.</li>
+      <li><strong>Start</strong> starts the timer from the tablet. <strong>Diagnostics</strong> shows the connection and can share a log if something goes wrong.</li>
+      <li>A demo timer lets you try it with no hardware.</li>
+    </ul>
+
+    <h2>Supported timers</h2>
+    <ul>
+      <li><strong>AMG Lab Commander</strong>, in early testing.</li>
+      <li>Other Bluetooth timers: the app can record what your timer sends so support can be added. Ask us. Any timer that exports a CSV also works through Admin › Import.</li>
+    </ul>
+
+    <h2>Install</h2>
+    <div class="cols">
+      <div class="card">
+        <h3>Amazon Fire tablet</h3>
+        <ol>
+          <li>Open this page in <strong>Silk Browser</strong> and tap <strong>Download the app</strong>.</li>
+          <li>When asked, allow Silk to install unknown apps. If you aren't asked: Settings › Security &amp; Privacy › Apps from Unknown Sources › Silk Browser › On.</li>
+          <li>Open the download and tap <strong>Install</strong>, then <strong>Open</strong>.</li>
+        </ol>
+      </div>
+      <div class="card">
+        <h3>Android phone or tablet</h3>
+        <ol>
+          <li>Open this page in <strong>Chrome</strong> and tap <strong>Download the app</strong>. If Chrome warns about the file type, tap <strong>Download anyway</strong>.</li>
+          <li>Open the download. When asked, allow Chrome to install unknown apps (Settings › Apps › Special app access › Install unknown apps › Chrome).</li>
+          <li>Tap <strong>Install</strong>. If Play Protect asks, choose <strong>Install anyway</strong>, then <strong>Open</strong>.</li>
+        </ol>
+      </div>
+    </div>
+
+    <h2>First use</h2>
+    <ol>
+      <li>Sign in to RangeLogix in the app.</li>
+      <li>Turn the timer on, tap <strong>Connect timer</strong>, and pick it from the list. Allow <strong>Nearby devices</strong> (newer Android) or <strong>Location</strong> (Fire tablets and older Android). Older Android only finds Bluetooth devices this way. The app never reads or keeps your location.</li>
+      <li>Open Range Entry, pick the shooter and course, and shoot.</li>
+    </ol>
+    <p class="small">iPhone and iPad can't connect a web page to a Bluetooth timer, so there's no iPhone app yet. Use a timer CSV and Admin › Import instead.</p>
+    <p class="small">App file SHA-256: <code>cd938836e03f1474debb040e8f691a9ef06d05d1212965d44237cb971a32ce54</code></p>
+  </main>
+  <footer>RangeLogix is developed and operated by C6 Enterprises LLC. <a href="/#/privacy">Privacy Policy</a> · <a href="/#/terms">Terms of Use</a> · <a href="/#/disclaimer">Safety Disclaimer</a></footer>
+</body>
+</html>

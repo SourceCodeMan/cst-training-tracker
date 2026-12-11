@@ -70,6 +70,7 @@ export function pricingPage(el) {
       faq('What counts as a person?', 'Anyone on your roster: shooters, leaders and range officers. People who left can be taken off the roster, and their past scores are kept.'),
       faq('Do shooters have to pay?', 'No. The team pays one price, and every person on the roster gets a free login.'),
       faq('Who is it for?', 'Instructors who run firearms safety courses, and the organizations that send people to them: businesses, security teams, agencies, schools and churches all work the same way. Individuals can join free, with or without an organization.'),
+      h('details', { class: 'mk-faq' }, h('summary', null, 'Can a shot timer send times straight in?'), h('p', null, 'Yes, with a Bluetooth timer and the free RangeLogix Timer app for Android phones and tablets and Amazon Fire tablets. ', h('a', { href: '/app' }, 'Get the app'), '. Timers that export a CSV work through Admin › Import too.')),
       faq('Can we leave and take our data?', 'Yes. Export the scoreboard to a spreadsheet at any time.'),
       faq('Who runs this?', 'The app is developed and operated by C6 Enterprises LLC in Greenville, South Carolina. See the Privacy Policy, Terms of Use and Safety Disclaimer linked at the bottom of every page.')),
     h('p', { class: 'muted small', style: 'text-align:center' }, 'Plans are subject to the ', h('a', { href: '#/terms' }, 'Terms of Use'), ' and ', h('a', { href: '#/privacy' }, 'Privacy Policy'), '.')));
