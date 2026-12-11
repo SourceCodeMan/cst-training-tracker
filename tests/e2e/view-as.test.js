@@ -23,7 +23,7 @@ test('admin switches to My practice without joining anything, and it is remember
   await page.waitForURL(/#\/tracker$/);
   await page.getByRole('heading', { name: /Shot Tracker/ }).waitFor();
   const t = await tabs(page);
-  assert.deepEqual(t, ['Shot Tracker'], 'only the personal side: ' + t.join(','));
+  assert.deepEqual(t, ['Team Board', 'Shot Tracker'], 'only the personal side: ' + t.join(','));
 
   // An admin-only page goes to My practice instead of an error.
   await page.goto2('admin');
@@ -48,6 +48,36 @@ test('an instructor gets All my roles, Instructor and My practice', async () => 
   await sel.selectOption('shooter');
   await page.waitForURL(/#\/tracker$/);
   assert.ok(!(await tabs(page)).includes('Sessions'));
+});
+
+test('an individual with no class sees the Team Board with blank courses and an invitation to take a class', async () => {
+  const page = await tabletPage(e2e);
+  await page.goto(e2e.base + '/#/signup');
+  await page.getByLabel('Your name').fill('Indy Vidual');
+  await page.getByLabel('Email').fill('indy@example.test');
+  await page.getByLabel('Password (8+ characters)').fill('a-good-password');
+  await page.getByLabel(/I agree to the Terms of Use/).check();
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.waitForSelector('.tabs a');
+  await page.getByRole('link', { name: 'Team Board' }).click();
+  await page.getByRole('heading', { name: 'You’re not in a class yet' }).waitFor();
+  await page.getByRole('heading', { name: 'Your Team Board' }).waitFor();
+  assert.ok(await page.locator('table.board td.name', { hasText: 'Indy Vidual (you)' }).count());
+  assert.ok((await page.locator('table.board thead th').count()) > 3, 'every course is a column');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a range officer (not admin, instructor or leader) sees no switcher', async () => {
+  const page = await tabletPage(e2e);
+  await signIn(page, e2e, 'ro@example.test');
+  assert.equal(await page.locator('select.view-as').count(), 0);
+  assert.ok((await tabs(page)).includes('Shot Tracker'), 'personal practice is still there');
+});
+
+test('an organization leader gets the switcher', async () => {
+  const page = await tabletPage(e2e);
+  await signIn(page, e2e, 'church@example.test');
+  assert.equal(await page.locator('.topbar select.view-as').count(), 1);
 });
 
 test('a plain shooter already has My practice and sees no switcher', async () => {

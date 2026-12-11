@@ -217,7 +217,7 @@ test('board marks qualified/perfect cells with colour AND a symbol, and shows ea
 test('church admin: scoped to their church, sets a church goal, adds a person with a claim code, removes them', async () => {
   const page = await tabletPage(e2e);
   await signIn(page, e2e, 'church@example.test');
-  assert.deepEqual(await page.locator('.tabs a').allInnerTexts(), ['Team Board', 'My Organization']);
+  assert.deepEqual(await page.locator('.tabs a').allInnerTexts(), ['Team Board', 'My Organization', 'Shot Tracker']);
   await page.getByRole('heading', { name: 'Riverside Chapel' }).waitFor();
   await page.locator('table.board').waitFor();
   const names = await page.locator('table.board tbody td.name').allInnerTexts();

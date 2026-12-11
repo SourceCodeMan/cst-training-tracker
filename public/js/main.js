@@ -74,7 +74,9 @@ export function heldRoles(me) {
 /** Choices for the switcher: an admin's Admin view already shows everything; anyone else gets "All my roles". */
 export function viewChoices(me) {
   const held = heldRoles(me);
-  if (held.length < 2) return [];
+  // Only people who run things (admin, instructor, organization leader) switch views. Shooters and range
+  // officers just see everything they have.
+  if (held.length < 2 || !held.some((r) => ['admin', 'instructor', 'leader'].includes(r))) return [];
   return me.roles.admin ? held : ['all', ...held];
 }
 
@@ -91,10 +93,10 @@ export function applyView(me) {
   const none = { ...me.roles, admin: false, instructor: false, ownInstructor: false, scorer: false, orgAdminOf: [], participant: false };
   const asRole = (role) => (me.sessions || []).map((x) => ({ ...x, role: x.role === 'instructor' || x.role === 'officer' ? role : x.role }));
   // My practice: personal tools, plus their own class scores if they are on a roster.
-  if (view === 'shooter') return { ...me, personal: true, roles: { ...none, participant: me.roles.participant }, sessions: asRole('member'), boardVisible: me.roles.participant && me.boardVisible };
-  if (view === 'leader') return { ...me, roles: { ...none, orgAdminOf: me.roles.orgAdminOf }, sessions: asRole('member') };
-  if (view === 'officer') return { ...me, roles: { ...none, scorer: true }, sessions: asRole('officer') };
-  if (view === 'instructor') return { ...me, roles: { ...none, instructor: true, ownInstructor: me.roles.ownInstructor, scorer: true },
+  if (view === 'shooter') return { ...me, personal: true, roles: { ...none, participant: me.roles.participant }, sessions: asRole('member') };
+  if (view === 'leader') return { ...me, focused: true, roles: { ...none, orgAdminOf: me.roles.orgAdminOf }, sessions: asRole('member') };
+  if (view === 'officer') return { ...me, focused: true, roles: { ...none, scorer: true }, sessions: asRole('officer') };
+  if (view === 'instructor') return { ...me, focused: true, roles: { ...none, instructor: true, ownInstructor: me.roles.ownInstructor, scorer: true },
     sessions: (me.sessions || []).map((x) => ({ ...x, role: x.role === 'officer' ? 'member' : x.role })) };
   return me;
 }
@@ -150,10 +152,12 @@ function navItems(me = state.me) {
   }
   if (me.roles.participant) items.push(['me', 'My Scores']);
   if (runsSessions(me)) items.push(['sessions', 'Sessions']);
-  if (me.boardVisible) items.push(['board', 'Team Board']);
+  // Everyone sees the board, even with no class yet: an empty board shows what a class would add.
+  if (me.boardVisible || !me.focused) items.push(['board', 'Team Board']);
   if (me.roles.orgAdminOf.length) items.push(['church/' + me.roles.orgAdminOf[0].id, me.roles.orgAdminOf.length > 1 ? 'My Organizations' : 'My Organization']);
   if (me.roles.admin || me.roles.scorer) items.push(['range', 'Range Entry']);
-  if (me.roles.participant || me.personal) items.push(['tracker', 'Shot Tracker']); // personal; meant for the paid individual plan
+  // Personal practice is for every account; only the focused staff views (instructor, leader, range officer) leave it out.
+  if (!me.focused) items.push(['tracker', 'Shot Tracker']); // meant for the paid individual plan
   if (me.roles.admin) items.push(['admin', 'Admin']);
   return items;
 }

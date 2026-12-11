@@ -76,7 +76,7 @@ async function openLive(resume) {
     if (L.stream) L.stream.getTracks().forEach((t) => t.stop());
     if (L.wake) L.wake.release().catch(() => {});
     document.removeEventListener('visibilitychange', onVis);
-    window.removeEventListener('resize', sizeView);
+    window.removeEventListener('resize', sizeView); if (sizeObs) sizeObs.disconnect();
     root.remove(); document.body.classList.remove('tl-open');
     if (live === L) live = null;
   };
@@ -98,6 +98,10 @@ async function openLive(resume) {
     const r = view.getBoundingClientRect();
     view.width = Math.max(1, Math.round(r.width * L.dpr)); view.height = Math.max(1, Math.round(r.height * L.dpr));
   }
+  // Follow the view's real size, not just the window's: the controls appear after the camera starts, and a
+  // foldable can fold or unfold mid-session. A stale canvas size stretches the picture out of shape.
+  const sizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver(sizeView) : null;
+  if (sizeObs) sizeObs.observe(view);
   window.addEventListener('resize', sizeView);
   sizeView();
 
