@@ -53,7 +53,7 @@ export async function refreshMe() {
 
 /* ---------- "Viewing as": act in one role at a time ---------- */
 
-const ROLE_LABELS = { admin: 'Admin', instructor: 'Instructor', leader: 'Organization leader', officer: 'Range officer', shooter: 'Shooter', all: 'All my roles' };
+const ROLE_LABELS = { admin: 'Admin', instructor: 'Instructor', leader: 'Organization leader', officer: 'Range officer', shooter: 'My practice', all: 'All my roles' };
 
 /** The roles this account actually holds, in the order the switcher lists them. */
 export function heldRoles(me) {
@@ -65,7 +65,9 @@ export function heldRoles(me) {
   if (me.roles.ownInstructor || staffAs('instructor')) out.push('instructor');
   if (me.roles.orgAdminOf.length) out.push('leader');
   if (staffAs('officer')) out.push('officer');
-  if (me.roles.participant) out.push('shooter');
+  // Personal practice (Shot Tracker and saved targets) belongs to every account, with no class, session or
+  // organization needed. It is the individual side of the app, separate from classroom training.
+  out.push('shooter');
   return out;
 }
 
@@ -88,7 +90,8 @@ export function applyView(me) {
   if (!me || view === 'all' || view === 'admin') return me;
   const none = { ...me.roles, admin: false, instructor: false, ownInstructor: false, scorer: false, orgAdminOf: [], participant: false };
   const asRole = (role) => (me.sessions || []).map((x) => ({ ...x, role: x.role === 'instructor' || x.role === 'officer' ? role : x.role }));
-  if (view === 'shooter') return { ...me, roles: { ...none, participant: true }, sessions: asRole('member') };
+  // My practice: personal tools, plus their own class scores if they are on a roster.
+  if (view === 'shooter') return { ...me, personal: true, roles: { ...none, participant: me.roles.participant }, sessions: asRole('member'), boardVisible: me.roles.participant && me.boardVisible };
   if (view === 'leader') return { ...me, roles: { ...none, orgAdminOf: me.roles.orgAdminOf }, sessions: asRole('member') };
   if (view === 'officer') return { ...me, roles: { ...none, scorer: true }, sessions: asRole('officer') };
   if (view === 'instructor') return { ...me, roles: { ...none, instructor: true, ownInstructor: me.roles.ownInstructor, scorer: true },
@@ -127,7 +130,7 @@ function defaultRoute() {
   const me = state.me;
   if (!me) return 'home';
   const view = currentView(state.realMe);
-  if (view === 'shooter') return 'me';
+  if (view === 'shooter') return 'tracker';
   if (view === 'officer') return 'range';
   if (runsSessions(me) && !me.roles.admin) return 'sessions';
   if (me.roles.participant) return 'me';
@@ -150,7 +153,7 @@ function navItems(me = state.me) {
   if (me.boardVisible) items.push(['board', 'Team Board']);
   if (me.roles.orgAdminOf.length) items.push(['church/' + me.roles.orgAdminOf[0].id, me.roles.orgAdminOf.length > 1 ? 'My Organizations' : 'My Organization']);
   if (me.roles.admin || me.roles.scorer) items.push(['range', 'Range Entry']);
-  if (me.roles.participant) items.push(['tracker', 'Shot Tracker']); // personal; meant for the paid individual plan
+  if (me.roles.participant || me.personal) items.push(['tracker', 'Shot Tracker']); // personal; meant for the paid individual plan
   if (me.roles.admin) items.push(['admin', 'Admin']);
   return items;
 }
@@ -166,7 +169,7 @@ function accountDialog() {
     !me.roles.participant && h('button', { class: 'btn secondary', onclick: async () => { await A.post('/auth/participant'); await refreshMe(); toast('You now have a My Scores page'); document.querySelector('.modal-bg')?.remove(); navigate('#/me'); } }, 'Add me as a participant'),
     me.roles.participant && !me.person.org && h('div', { style: 'margin-top:1rem' }, h('h3', null, 'Join your organization'), joinRow(() => document.querySelector('.modal-bg')?.remove())),
     viewChoices(me).length > 0 && h('div', { style: 'margin-top:1rem' }, viewSwitcher('field view-as-field'),
-      h('p', { class: 'small muted', style: 'margin:.2rem 0 0' }, 'Pick the role you are acting in right now, for example Shooter when you just want to practice. It changes what you see, not what you are allowed to do.')),
+      h('p', { class: 'small muted', style: 'margin:.2rem 0 0' }, 'Pick the role you are acting in right now, for example My practice when you just want to go shoot on your own. It changes what you see, not what you are allowed to do.')),
     rolesCard(me),
     h('h3', { style: 'margin-top:1rem' }, 'Change password'),
     h('label', { class: 'field' }, h('span', null, 'Current password'), cur),
