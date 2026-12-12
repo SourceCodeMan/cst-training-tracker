@@ -102,7 +102,7 @@ table.board { border-collapse: separate; border-spacing: 0; width: 100%; font-si
 .legend { display: flex; gap: 1rem; flex-wrap: wrap; font-size: .85rem; align-items: center; } .sw { display: inline-block; width: 1.1rem; height: 1.1rem; border: 1px solid #333; vertical-align: -3px; margin-right: .3rem; }
 
 /* Range entry */
-.rangegrid { display: grid; grid-template-columns: minmax(340px, 460px) 1fr; gap: 1rem; align-items: start; }
+.rangegrid { display: grid; grid-template-columns: minmax(340px, 460px) minmax(0, 1fr); gap: 1rem; align-items: start; } /* minmax(0,…): a wide session log scrolls inside its card, not the whole page */
 .rangeform { position: sticky; top: 76px; max-height: calc(100vh - 92px); overflow-y: auto; overflow-x: hidden; padding-bottom: 0; }
 .steps { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin-top: .6rem; }
 .steps > * { min-width: 0; }
@@ -111,7 +111,7 @@ table.board { border-collapse: separate; border-spacing: 0; width: 100%; font-si
 .savebar { position: sticky; bottom: 0; background: #fff; padding: .6rem 0 1rem; margin-top: .6rem; display: grid; grid-template-columns: 1fr 1.2fr; gap: .7rem; align-items: stretch; }
 .savebar .final { display: flex; flex-direction: column; justify-content: center; }
 .savebar .final b { font-size: 2rem; }
-@media (max-width: 900px) { .rangegrid { grid-template-columns: 1fr; } .rangeform { position: static; max-height: none; overflow: visible; } }
+@media (max-width: 900px) { .rangegrid { grid-template-columns: minmax(0, 1fr); } .rangeform { position: static; max-height: none; overflow: visible; } }
 .courses { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: .5rem; }
 .courses button { min-height: 60px; font-size: 1.15rem; font-weight: 700; border: 2px solid var(--brand); background: #fff; color: var(--brand); border-radius: var(--radius); cursor: pointer; }
 .courses button[aria-pressed="true"] { background: var(--brand); color: #fff; }
