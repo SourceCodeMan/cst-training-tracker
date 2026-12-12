@@ -24,9 +24,11 @@ async function openRange(page) {
 
 /** Tap Save; if the shooter isn't signed up for tonight, confirm the at-the-door sign-up. */
 async function saveRun(page) {
+  // A "Saved" toast from the previous shooter can still be on screen (toasts last ~3s), so only a new one counts.
+  await page.evaluate(() => document.querySelectorAll('.toast').forEach((t) => { t.dataset.seen = '1'; }));
   await page.getByRole('button', { name: 'Save score' }).tap();
   const walkIn = page.getByRole('button', { name: 'Sign up, check in & save' });
-  const saved = page.locator('.toast', { hasText: /^Saved|saved on this tablet/i });
+  const saved = page.locator('.toast:not([data-seen])', { hasText: /^Saved|saved on this tablet/i });
   await Promise.race([walkIn.waitFor(), saved.first().waitFor()]);
   if (await walkIn.count()) { await walkIn.tap(); return true; }
   return false;
@@ -82,4 +84,18 @@ async function smallTargets(page, min = 40) {
 
 const noHorizontalScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
-module.exports = { launchBrowser, addTodaysClasses, openRange, saveRun, startE2E, tabletPage, signIn, smallTargets, noHorizontalScroll, TABLET_LANDSCAPE, TABLET_PORTRAIT };
+/** The elements that stick out past the right edge of the window, to say what causes a sideways scroll. */
+const wideElements = (page) => page.evaluate(() => {
+  const w = window.innerWidth, out = [];
+  for (const el of document.querySelectorAll('body *')) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.right <= w + 1) continue;
+    if ([...el.children].some((c) => c.getBoundingClientRect().right > w + 1)) continue; // report the innermost
+    const name = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).join('.') : '');
+    out.push(`${name} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)}" right=${Math.round(r.right)} (window ${w}, page ${document.documentElement.scrollWidth})`);
+    if (out.length >= 10) break;
+  }
+  return out;
+});
+
+module.exports = { launchBrowser, addTodaysClasses, openRange, saveRun, startE2E, tabletPage, signIn, smallTargets, noHorizontalScroll, wideElements, TABLET_LANDSCAPE, TABLET_PORTRAIT };
