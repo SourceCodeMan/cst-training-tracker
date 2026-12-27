@@ -5,6 +5,7 @@ const express = require('express');
 const { requireUser, isOrgAdmin } = require('../auth');
 const { bad, forbidden, notFound, str, toId, audit, randomCode, EMAIL_RE } = require('../http');
 const realm = require('../realm');
+const { tx } = require('../db');
 const { helpers: { nextDate, localDate, TIME_RE, DATE_RE, toMin } } = require('./classes');
 
 const DATE_OK = /^\d{4}-\d{2}-\d{2}$/;
@@ -17,6 +18,15 @@ module.exports = (ctx) => {
   const getSession = (id) => db.prepare('SELECT * FROM training_sessions WHERE id=?').get(id) || (() => { throw notFound('Session not found'); })();
   const mustSee = (req, id) => { if (!realm.canSeeSession(db, req.user, id)) throw forbidden('You are not part of that session'); };
   const mustRun = (req, id) => { if (!realm.canRunSession(db, req.user, id)) throw forbidden('Only the session’s instructors can do that'); };
+  // Joining, however it happens, also settles any invitation still waiting.
+  const addOrg = (sid, orgId) => tx(db, () => {
+    db.prepare('INSERT OR IGNORE INTO session_orgs (session_id,org_id) VALUES (?,?)').run(sid, orgId);
+    db.prepare('DELETE FROM session_invites WHERE session_id=? AND org_id=?').run(sid, orgId);
+  });
+  const addPerson = (sid, personId) => tx(db, () => {
+    db.prepare('INSERT OR IGNORE INTO session_people (session_id,person_id) VALUES (?,?)').run(sid, personId);
+    db.prepare('DELETE FROM session_invites WHERE session_id=? AND person_id=?').run(sid, personId);
+  });
   const dates = (body, cur = { starts_on: null, ends_on: null }) => {
     const starts = body.starts_on !== undefined ? (str(body.starts_on, 10) || null) : cur.starts_on;
     const ends = body.ends_on !== undefined ? (str(body.ends_on, 10) || null) : cur.ends_on;
@@ -51,6 +61,8 @@ module.exports = (ctx) => {
       out.session.code = s.code;
       out.people = db.prepare(`SELECT p.id,p.name,o.name AS org_name FROM session_people sp JOIN people p ON p.id=sp.person_id LEFT JOIN orgs o ON o.id=p.org_id
         WHERE sp.session_id=? ORDER BY p.name`).all(s.id);
+      out.invites = db.prepare(`SELECT i.id,COALESCE(o.name,p.name) AS name,i.org_id IS NOT NULL AS is_org FROM session_invites i
+        LEFT JOIN orgs o ON o.id=i.org_id LEFT JOIN people p ON p.id=i.person_id WHERE i.session_id=? ORDER BY name`).all(s.id).map((x) => ({ ...x, is_org: !!x.is_org }));
       out.staff = db.prepare(`SELECT u.id,u.name,u.email,'owner' AS role FROM users u WHERE u.id=?
         UNION ALL SELECT u.id,u.name,u.email,ss.role FROM session_staff ss JOIN users u ON u.id=ss.user_id WHERE ss.session_id=?`).all(s.owner_user_id ?? -1, s.id);
     }
@@ -94,29 +106,66 @@ module.exports = (ctx) => {
     res.json({ ok: true });
   });
 
-  // The instructor adds churches (they pay the instructor to be included). Search by name to find them.
+  // The instructor invites churches (they pay the instructor to be included). Search by name to find them.
+  // Being in a session shares a roster, permit dates and scores with its instructor, so the church's leader (or
+  // the individual) has to accept first. The program admin, and a leader adding their own church, add directly.
   r.get('/sessions/:id/org-search', requireUser, (req, res) => {
     const s = getSession(toId(req.params.id)); mustRun(req, s.id);
     const q = `%${str(req.query.q, 60).toLowerCase()}%`;
     res.json({ orgs: db.prepare(`SELECT id,name FROM orgs WHERE archived_at IS NULL AND lower(name) LIKE ?
-      AND id NOT IN (SELECT org_id FROM session_orgs WHERE session_id=?) ORDER BY name LIMIT 20`).all(q, s.id) });
+      AND id NOT IN (SELECT org_id FROM session_orgs WHERE session_id=?)
+      AND id NOT IN (SELECT org_id FROM session_invites WHERE session_id=? AND org_id IS NOT NULL) ORDER BY name LIMIT 20`).all(q, s.id, s.id) });
   });
   r.post('/sessions/:id/orgs', requireUser, (req, res) => {
     const s = getSession(toId(req.params.id)); mustRun(req, s.id);
     const o = db.prepare('SELECT id,name FROM orgs WHERE id=? AND archived_at IS NULL').get(toId(req.body.org_id)); if (!o) throw notFound('Organization not found');
-    db.prepare('INSERT OR IGNORE INTO session_orgs (session_id,org_id) VALUES (?,?)').run(s.id, o.id);
-    audit(db, req.user, 'session.add_org', `${s.id}:${o.id}`);
-    res.status(201).json({ ok: true });
+    if (db.prepare('SELECT 1 FROM session_orgs WHERE session_id=? AND org_id=?').get(s.id, o.id)) return res.status(201).json({ ok: true, invited: false });
+    const direct = isOrgAdmin(req.user, o.id); // true for the program admin too
+    if (direct) addOrg(s.id, o.id);
+    else db.prepare('INSERT OR IGNORE INTO session_invites (session_id,org_id,invited_by) VALUES (?,?,?)').run(s.id, o.id, req.user.id);
+    audit(db, req.user, direct ? 'session.add_org' : 'session.invite_org', `${s.id}:${o.id}`);
+    res.status(201).json({ ok: true, invited: !direct });
   });
   // An individual can be added by the email they signed up with.
   r.post('/sessions/:id/people', requireUser, (req, res) => {
     const s = getSession(toId(req.params.id)); mustRun(req, s.id);
     const email = str(req.body.email, 200).toLowerCase(); if (!EMAIL_RE.test(email)) throw bad('Enter their email');
-    const p = db.prepare('SELECT p.id FROM people p LEFT JOIN users u ON u.id=p.user_id WHERE lower(u.email)=? OR lower(p.email)=? ORDER BY p.user_id IS NULL LIMIT 1').get(email, email);
+    const p = db.prepare('SELECT p.id,p.user_id FROM people p LEFT JOIN users u ON u.id=p.user_id WHERE lower(u.email)=? OR lower(p.email)=? ORDER BY p.user_id IS NULL LIMIT 1').get(email, email);
     if (!p) throw bad('No one with that email yet. Ask them to create an account first.');
-    db.prepare('INSERT OR IGNORE INTO session_people (session_id,person_id) VALUES (?,?)').run(s.id, p.id);
-    audit(db, req.user, 'session.add_person', `${s.id}:${p.id}`);
-    res.status(201).json({ ok: true });
+    if (db.prepare('SELECT 1 FROM session_people WHERE session_id=? AND person_id=?').get(s.id, p.id)) return res.status(201).json({ ok: true, invited: false });
+    const direct = req.user.is_admin || p.user_id === req.user.id;
+    if (!direct && p.user_id == null) throw bad('They don\u2019t have an account yet. Ask them to create one first, then add them here.');
+    if (direct) addPerson(s.id, p.id);
+    else db.prepare('INSERT OR IGNORE INTO session_invites (session_id,person_id,invited_by) VALUES (?,?,?)').run(s.id, p.id, req.user.id);
+    audit(db, req.user, direct ? 'session.add_person' : 'session.invite_person', `${s.id}:${p.id}`);
+    res.status(201).json({ ok: true, invited: !direct });
+  });
+  // The instructor takes back an invitation nobody has answered yet.
+  r.delete('/sessions/:id/invites/:iid', requireUser, (req, res) => {
+    const s = getSession(toId(req.params.id)); mustRun(req, s.id);
+    db.prepare('DELETE FROM session_invites WHERE id=? AND session_id=?').run(toId(req.params.iid), s.id);
+    audit(db, req.user, 'session.invite_cancel', `${s.id}:${req.params.iid}`);
+    res.json({ ok: true });
+  });
+
+  // ---- Invitations: the organization's leader, or the person, accepts or declines ----
+  const mayAnswer = (user, i) => (i.org_id != null ? user.orgAdminOf.some((o) => o.id === i.org_id) : !!user.person && user.person.id === i.person_id);
+  r.get('/invites', requireUser, (req, res) => {
+    const rows = db.prepare(`SELECT i.id,i.org_id,i.person_id,s.name AS session_name,o.name AS org_name,COALESCE(u.business_name,u.name,'Program') AS instructor
+      FROM session_invites i JOIN training_sessions s ON s.id=i.session_id LEFT JOIN orgs o ON o.id=i.org_id LEFT JOIN users u ON u.id=s.owner_user_id
+      WHERE s.archived_at IS NULL AND o.archived_at IS NULL ORDER BY i.id`).all();
+    res.json({ invites: rows.filter((i) => mayAnswer(req.user, i)).map(({ person_id, ...i }) => i) });
+  });
+  r.post('/invites/:iid/:answer(accept|decline)', requireUser, (req, res) => {
+    const i = db.prepare('SELECT * FROM session_invites WHERE id=?').get(toId(req.params.iid));
+    if (!i || !mayAnswer(req.user, i)) throw notFound('That invitation is no longer there');
+    const accept = req.params.answer === 'accept';
+    if (accept && getSession(i.session_id).archived_at) throw bad('This session has ended');
+    if (!accept) db.prepare('DELETE FROM session_invites WHERE id=?').run(i.id);
+    else if (i.org_id != null) addOrg(i.session_id, i.org_id);
+    else addPerson(i.session_id, i.person_id);
+    audit(db, req.user, `session.invite_${req.params.answer}`, `${i.session_id}:${i.org_id != null ? 'org ' + i.org_id : 'person ' + i.person_id}`);
+    res.json({ ok: true });
   });
 
   // Delegates: someone with the instructor's own powers in all of their sessions.
@@ -150,12 +199,12 @@ module.exports = (ctx) => {
     if (req.body.org_id) {
       const orgId = toId(req.body.org_id);
       if (!isOrgAdmin(req.user, orgId)) throw forbidden('Only a leader of that organization can enroll it');
-      db.prepare('INSERT OR IGNORE INTO session_orgs (session_id,org_id) VALUES (?,?)').run(s.id, orgId);
+      addOrg(s.id, orgId);
       audit(db, req.user, 'session.enroll_org', `${s.id}:${orgId}`);
     } else {
       const person = req.user.person;
       if (!person) throw bad('Add yourself as a participant first (Account menu)');
-      db.prepare('INSERT OR IGNORE INTO session_people (session_id,person_id) VALUES (?,?)').run(s.id, person.id);
+      addPerson(s.id, person.id);
       audit(db, req.user, 'session.enroll_person', `${s.id}:${person.id}`);
     }
     res.status(201).json({ ok: true, session: { id: s.id, name: s.name } });
@@ -189,10 +238,10 @@ module.exports = (ctx) => {
     let weekday = null, onDate = null;
     if (req.body.on_date) {
       onDate = str(req.body.on_date, 10);
-      if (!DATE_RE.test(onDate) || Number.isNaN(Date.parse(onDate))) throw bad('Pick a date');
+      if (!DATE_RE.test(onDate) || Number.isNaN(Date.parse(onDate)) || new Date(onDate + 'T00:00:00Z').toISOString().slice(0, 10) !== onDate) throw bad('Pick a date');
       if (onDate < localDate(now())) throw bad('That date has already passed');
     } else {
-      weekday = Number(req.body.weekday);
+      weekday = req.body.weekday == null || req.body.weekday === '' ? NaN : Number(req.body.weekday); // blank must not become Sunday
       if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) throw bad('Pick a day of the week');
     }
     const ins = db.prepare('INSERT INTO classes (session_id,title,weekday,on_date,start_time,end_time,created_by) VALUES (?,?,?,?,?,?,?)').run(s.id, title, weekday, onDate, start, end, req.user.id);

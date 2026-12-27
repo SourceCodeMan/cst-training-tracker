@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('node:crypto');
 const express = require('express');
 const { hashPassword, verifyPassword, createSession, destroySession, setCookie, clearCookie, requireUser, sha } = require('../auth');
 const { bad, str, EMAIL_RE, randomCode, audit, getSettings } = require('../http');
@@ -45,7 +46,7 @@ module.exports = (ctx) => {
 
   r.get('/me', (req, res) => {
     const s = getSettings(db);
-    res.json({ user: meView(db, req.user), programName: s.program_name, publicBoard: false });
+    res.json({ user: meView(db, req.user), programName: s.program_name, publicBoard: false, emailReset: ctx.mailer.enabled });
   });
 
   r.post('/signup', (req, res) => {
@@ -126,6 +127,7 @@ module.exports = (ctx) => {
     const np = String(req.body.next || '');
     if (np.length < 8) throw bad('New password must be at least 8 characters');
     db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(np), u.id);
+    db.prepare('DELETE FROM password_resets WHERE user_id=?').run(u.id); // links sent earlier stop working
     // Sign out other devices.
     db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id);
     const token = createSession(db, u.id);
@@ -140,7 +142,25 @@ module.exports = (ctx) => {
     res.status(201).json({ ok: true, ...loadMe(db, req.user.id) });
   });
 
-  // One-time reset link made by an admin (no email service yet). The token is only stored hashed.
+  // "Forgot password": email a one-time link, valid 1 hour. The answer is the same whether or not the account
+  // exists, and is sent before the email goes out, so neither the text nor the timing gives it away.
+  r.post('/forgot', (req, res) => {
+    if (!ctx.mailer.enabled) return res.status(503).json({ error: 'Password reset by email is not switched on yet. Ask the program admin for a reset link.' });
+    const email = str(req.body.email, 200).toLowerCase();
+    if (!EMAIL_RE.test(email)) throw bad('Please enter a valid email');
+    if (!ctx.forgotLimiter.check(req.ip)) return res.status(429).json({ error: 'Too many requests. Try again in an hour.' });
+    res.json({ ok: true });
+    const u = db.prepare('SELECT id,name,email FROM users WHERE email=?').get(email);
+    if (!u || !ctx.forgotEmailLimiter.check(email)) return;
+    const token = crypto.randomBytes(24).toString('base64url');
+    // Earlier links (an admin's too) keep working until one is used, so a stranger asking can't cancel them.
+    db.prepare('INSERT INTO password_resets (token_hash,user_id,created_by,expires_at) VALUES (?,?,NULL,?)').run(sha(token), u.id, new Date(Date.now() + 36e5).toISOString());
+    audit(db, u, 'password.forgot', '');
+    ctx.mailer.sendPasswordReset({ to: u.email, name: u.name, token, programName: getSettings(db).program_name })
+      .catch((e) => console.error('Password reset email failed:', e.message));
+  });
+
+  // One-time reset link, emailed or made by an admin. The token is only stored hashed.
   r.get('/reset/:token', (req, res) => {
     const row = db.prepare('SELECT r.*,u.email FROM password_resets r JOIN users u ON u.id=r.user_id WHERE token_hash=?').get(sha(String(req.params.token)));
     if (!row || row.used_at || row.expires_at < new Date().toISOString()) return res.status(400).json({ error: 'This reset link has expired or was already used. Ask for a new one.' });
@@ -155,6 +175,7 @@ module.exports = (ctx) => {
     tx(db, () => {
       db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(password), row.user_id);
       db.prepare("UPDATE password_resets SET used_at=datetime('now') WHERE token_hash=?").run(row.token_hash);
+      db.prepare('DELETE FROM password_resets WHERE user_id=? AND token_hash<>?').run(row.user_id, row.token_hash);
       db.prepare('DELETE FROM sessions WHERE user_id=?').run(row.user_id);
       audit(db, { id: row.user_id }, 'password.reset', '');
     });
@@ -166,7 +187,9 @@ module.exports = (ctx) => {
   function checkNewOrgName(raw) {
     const n = str(raw, 100);
     if (!n) throw bad('Enter the name of your organization');
-    if (db.prepare('SELECT 1 FROM orgs WHERE lower(name)=lower(?) AND archived_at IS NULL').get(n)) {
+    const taken = db.prepare('SELECT archived_at FROM orgs WHERE name=?').get(n);
+    if (taken && taken.archived_at) throw bad(`${n} was set up here before and is archived. Ask the program admin to restore it.`);
+    if (taken) {
       throw bad(`${n} is already set up here. Ask one of its leaders to add you as an admin, or sign up as a shooter with its join code.`);
     }
     return n;

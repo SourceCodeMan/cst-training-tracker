@@ -31,7 +31,7 @@ Set `DEV_BANNER=1` to show a "Site under development" banner across the top of e
 - **Range Entry** (range officers and admins): big-button version of the clipboard (organization, name, gun/sights, course, raw time, procedurals, points down, final). Works through Wi-Fi drops; the app itself also opens offline once it has been loaded.
 - **TV mode** (`#/kiosk`): full-screen board for the range lobby, refreshes every minute.
 - **Seasons**: the board and profiles show one calendar year at a time (or all time).
-- **Accounts**: anyone can join an organization with its join code, change their password, or delete their account. Admins hand out one-time password reset links (no email server needed yet).
+- **Accounts**: anyone can join an organization with its join code, change their password, or delete their account. "Forgot your password?" emails a reset link once email is set up (`src/mailer.js`); admins can also hand out one-time links.
 - **Admin**: people (merge duplicates, filter by expiring CWP permits), organizations, users and roles, courses and thresholds, **imports (roster CSV, PractiScore `.psc`, results CSV)**, settings, billing stub, audit log and user feedback.
 
 ## Test

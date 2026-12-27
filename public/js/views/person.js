@@ -2,6 +2,7 @@ import { h, toast, fmtValue, fmtGoal, fmtTime, fmtDate, fmtWhen, confirmDialog }
 import * as A from '../api.js';
 import { state, render, refreshMe, joinRow } from '../main.js';
 import { sessionPicker, noSessionCard } from './board.js';
+import { invitesCard } from './sessions.js';
 import { fmtClock, fmtDay } from '../util.js';
 
 export async function myScores(el) {
@@ -39,6 +40,7 @@ async function renderPerson(el, id, { self }) {
   const cc = self ? await classesCard() : null;
   if (self) {
     // Where they stand: their church (if any) and the sessions they're in. No church is fine: an instructor can add them on their own.
+    const inv = await invitesCard(); if (inv) el.append(inv);
     const sess = state.me.sessions || [];
     el.append(h('div', { class: 'card where', style: 'margin-bottom:1rem' },
       h('div', null, h('strong', null, 'Organization: '), p.org ? p.org.name : 'none (that’s fine: you can train on your own)'),

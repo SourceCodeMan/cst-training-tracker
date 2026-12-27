@@ -5,6 +5,27 @@ import { h, toast, confirmDialog, fmtDate, fmtClock, fmtDay, DAYS } from '../uti
 import * as A from '../api.js';
 import { state, render, refreshMe, runsSessions } from '../main.js';
 
+const joined = (name) => (r) => toast(r.invited ? `Invitation sent. ${name} joins once they accept it in the app.` : `${name} added`);
+
+/** Invitations waiting for this person (or, with orgId, for that organization). Nothing when there are none. */
+export async function invitesCard(orgId = null) {
+  let invites;
+  try { ({ invites } = await A.get('/invites')); } catch { return null; }
+  if (orgId) invites = invites.filter((i) => i.org_id === orgId);
+  if (!invites.length) return null;
+  const answer = (i, how, msg) => async () => { try { await A.post(`/invites/${i.id}/${how}`); await refreshMe(); toast(msg); render(); } catch (e) { toast(e.message, true); } };
+  return h('div', { class: 'card', style: 'margin-bottom:1rem' }, h('h2', { style: 'margin:0 0 .3rem' }, 'Session invitations'), invites.map((i) => h('div', { class: 'row', style: 'justify-content:space-between;padding:.6rem 0;border-top:1px solid var(--line)' },
+    h('div', { class: 'grow' }, h('strong', null, `${i.instructor} invited ${i.org_name || 'you'} to \u201c${i.session_name}\u201d`),
+      h('div', { class: 'muted small' }, i.org_name ? 'If you accept, the instructor sees your roster, emails, permit dates and session scores, and others in the session see your members\u2019 names and session scores.'
+        : 'If you accept, the instructor sees your profile, permit date and session scores, and others in the session see your name and session scores.')),
+    h('div', { class: 'row' }, h('button', { class: 'btn', 'aria-label': `Accept ${i.session_name}`, onclick: answer(i, 'accept', 'You joined ' + i.session_name) }, 'Accept'),
+      h('button', { class: 'btn secondary', 'aria-label': `Decline ${i.session_name}`, onclick: answer(i, 'decline', 'Invitation declined') }, 'Decline')))));
+}
+
+/** Invitations sent from this session that nobody has answered yet. */
+const waitingList = (id, list, act) => (list.length ? h('div', { style: 'margin-top:.6rem' }, h('div', { class: 'muted small' }, 'INVITED, NOT ACCEPTED YET'), list.map((i) => h('div', { class: 'row', style: 'justify-content:space-between;padding:.25rem 0' }, i.name,
+  h('button', { class: 'btn secondary small', 'aria-label': `Cancel invitation for ${i.name}`, onclick: act(() => A.del(`/sessions/${id}/invites/${i.id}`), 'Invitation cancelled') }, 'Cancel')))) : null);
+
 export async function sessionsPage(el, params) {
   if (!runsSessions(state.me)) {
     el.append(h('div', { class: 'card' }, h('h1', null, 'Sessions'), h('p', null, 'Sessions are run by instructors. To become one, open your account menu and choose “Become an instructor”.')));
@@ -59,16 +80,17 @@ async function sessionDetail(el, id) {
   const d = await A.get('/sessions/' + id);
   const s = d.session;
   const act = (fn, msg) => async () => { try { await fn(); if (msg) toast(msg); render(); } catch (e) { toast(e.message, true); } };
-  el.append(h('p', { class: 'noprint', style: 'margin:0 0 .4rem' }, h('a', { href: '#/sessions' }, '← All sessions')),
+  // Native append() prints null as text, so leave missing parts out.
+  el.append(...[h('p', { class: 'noprint', style: 'margin:0 0 .4rem' }, h('a', { href: '#/sessions' }, '← All sessions')),
     h('div', { class: 'row', style: 'margin-bottom:.4rem' }, h('h1', { style: 'margin:0' }, s.name), h('span', { class: 'badge' }, s.instructor), s.archived ? h('span', { class: 'badge warn' }, 'ended') : null,
       h('a', { class: 'btn secondary small', href: '#/board' }, 'Scores (Team Board)')),
-    s.starts_on ? h('p', { class: 'muted' }, `${fmtDate(s.starts_on)} to ${fmtDate(s.ends_on)}`) : null);
+    s.starts_on ? h('p', { class: 'muted' }, `${fmtDate(s.starts_on)} to ${fmtDate(s.ends_on)}`) : null].filter(Boolean));
   if (!d.canRun) { el.append(h('p', null, 'You help score this session on Range Entry. The instructor manages it.')); return; }
 
   // Code: a shortcut for churches and shooters to join without the instructor adding them.
   const codeEl = h('strong', { style: 'font-size:1.5rem;letter-spacing:.12em' }, s.code);
   el.append(h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, 'Session code'),
-    h('p', { class: 'muted' }, 'Optional. An organization leader can enter this on their organization’s Sessions tab (or a shooter on their own page) to join, instead of you adding them.'),
+    h('p', { class: 'muted' }, 'Optional. An organization leader can enter this on their organization’s Sessions tab (or a shooter on their own page) to join straight away, without waiting for an invitation.'),
     h('div', { class: 'row' }, codeEl, h('button', { class: 'btn secondary', onclick: async () => {
       if (await confirmDialog('Make a new code? The old one stops working. Anyone already in the session stays in.', 'New code')) { const r = await A.post(`/sessions/${id}/rotate-code`); codeEl.textContent = r.code; toast('New code made'); }
     } }, 'New code'))));
@@ -82,7 +104,7 @@ function churchesCard(id, d, act) {
   const search = async () => {
     const { orgs } = await A.get(`/sessions/${id}/org-search?q=${encodeURIComponent(q.value)}`);
     hits.replaceChildren(orgs.length ? h('ul', { class: 'plain-list' }, orgs.map((o) => h('li', { class: 'row', style: 'justify-content:space-between;padding:.25rem 0' }, o.name,
-      h('button', { class: 'btn small', 'aria-label': `Add ${o.name}`, onclick: act(() => A.post(`/sessions/${id}/orgs`, { org_id: o.id }), `${o.name} added`) }, 'Add'))))
+      h('button', { class: 'btn small', 'aria-label': `Add ${o.name}`, onclick: act(() => A.post(`/sessions/${id}/orgs`, { org_id: o.id }).then(joined(o.name))) }, 'Add'))))
       : h('p', { class: 'muted small' }, 'No match. The organization’s leader needs to create an account and set up the organization first.'));
   };
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') search().catch((er) => toast(er.message, true)); });
@@ -91,7 +113,8 @@ function churchesCard(id, d, act) {
       h('tbody', null, d.orgs.map((o) => h('tr', null, h('td', null, h('strong', null, o.name)), h('td', null, String(o.people ?? '')),
         h('td', { class: 'right' }, h('button', { class: 'btn danger small', 'aria-label': `Remove ${o.name}`, onclick: async () => {
           if (await confirmDialog(`Take ${o.name} out of this session? Scores already shot stay in its history.`, 'Remove')) await act(() => A.del(`/sessions/${id}/orgs/${o.id}`), 'Removed')();
-        } }, 'Remove')))))) : h('p', null, 'No organizations yet. Find one below and add it.'),
+        } }, 'Remove')))))) : h('p', null, 'No organizations yet. Find one below and add it. Its leader gets an invitation to accept.'),
+    waitingList(id, (d.invites || []).filter((i) => i.is_org), act),
     h('div', { class: 'row', style: 'margin-top:.6rem' }, q, h('button', { class: 'btn secondary', onclick: () => search().catch((e) => toast(e.message, true)) }, 'Find')), hits);
 }
 
@@ -101,7 +124,8 @@ function peopleCard(id, d, act) {
     h('p', { class: 'muted' }, 'Shooters taking the session on their own, without an organization. People in an added organization are already in.'),
     d.people.length ? h('table', { class: 'plain' }, h('tbody', null, d.people.map((p) => h('tr', null, h('td', null, h('a', { href: '#/person/' + p.id }, p.name)), h('td', { class: 'muted' }, p.org_name || 'Independent'),
       h('td', { class: 'right' }, h('button', { class: 'btn danger small', 'aria-label': `Remove ${p.name}`, onclick: act(() => A.del(`/sessions/${id}/people/${p.id}`), 'Removed') }, 'Remove')))))) : null,
-    h('div', { class: 'row', style: 'margin-top:.5rem' }, email, h('button', { class: 'btn secondary', onclick: act(() => A.post(`/sessions/${id}/people`, { email: email.value }), 'Added') }, 'Add by email')));
+    waitingList(id, (d.invites || []).filter((i) => !i.is_org), act),
+    h('div', { class: 'row', style: 'margin-top:.5rem' }, email, h('button', { class: 'btn secondary', onclick: act(() => A.post(`/sessions/${id}/people`, { email: email.value }).then(joined(email.value))) }, 'Add by email')));
 }
 
 function classesCard(id, d, act) {

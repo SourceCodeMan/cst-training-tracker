@@ -19,7 +19,22 @@ export function login(el) {
     field('Password', 'password', { type: 'password', autocomplete: 'current-password', required: true })], 'Sign in',
   async (v) => { await A.post('/auth/login', v); clearPendingLogout(); await refreshMe(); navigate('#/'); },
   [h('p', { class: 'muted', style: 'margin-top:1rem' }, 'New here? ', h('a', { href: '#/signup' }, 'Create an account'), '.'),
-    h('p', { class: 'muted small' }, 'Forgot your password? Ask the program admin for a reset link.')]));
+    state.emailReset ? h('p', null, h('a', { href: '#/forgot' }, 'Forgot your password?'))
+      : h('p', { class: 'muted small' }, 'Forgot your password? Ask the program admin for a reset link.')]));
+}
+
+/** Ask for a reset link by email. The answer never says whether the account exists. */
+export function forgotPassword(el) {
+  if (!state.emailReset) { el.append(h('div', { class: 'card narrow' }, h('h1', null, 'Forgot your password?'), h('p', null, 'Ask the program admin for a reset link.'), h('a', { href: '#/login' }, 'Back to sign in'))); return; }
+  const card = form('Forgot your password?', [
+    h('p', { class: 'muted' }, 'Enter the email you signed up with and we\u2019ll send you a link to choose a new password.'),
+    field('Email', 'email', { type: 'email', autocomplete: 'username', inputmode: 'email', required: true })], 'Email me a link',
+  async (v) => {
+    await A.post('/auth/forgot', v);
+    card.replaceChildren(h('h1', null, 'Check your email'), h('p', { role: 'status' }, `If ${v.email.trim()} has an account, a reset link is on its way. It works once and expires in 1 hour.`),
+      h('p', { class: 'muted small' }, 'Nothing after a few minutes? Check your spam folder, and that this is the email you signed up with.'), h('a', { href: '#/login' }, 'Back to sign in'));
+  }, h('p', { style: 'margin-top:1rem' }, h('a', { href: '#/login' }, 'Back to sign in')));
+  el.append(card);
 }
 
 const ROLES = [
@@ -69,7 +84,7 @@ export function signup(el) {
 export async function resetPassword(el, [token]) {
   let email;
   try { email = (await A.get('/auth/reset/' + encodeURIComponent(token || ''))).email; }
-  catch (e) { el.append(h('div', { class: 'card narrow' }, h('h1', null, 'Reset link'), h('p', { class: 'error' }, e.message), h('a', { href: '#/login' }, 'Back to sign in'))); return; }
+  catch (e) { el.append(h('div', { class: 'card narrow' }, h('h1', null, 'Reset link'), h('p', { class: 'error' }, e.message), state.emailReset ? h('p', null, h('a', { href: '#/forgot' }, 'Send me a new link')) : null, h('a', { href: '#/login' }, 'Back to sign in'))); return; }
   el.append(form('Choose a new password', [
     h('p', { class: 'muted' }, `For ${email}`),
     field('New password (8+ characters)', 'password', { type: 'password', autocomplete: 'new-password', required: true })], 'Save password',

@@ -304,6 +304,21 @@ const MIGRATIONS = [
   // v11: the role someone with several roles is acting in right now ("Viewing as"). Changes what the app shows,
   // never what they may do. NULL = everything they hold.
   `ALTER TABLE users ADD COLUMN view_role TEXT;`,
+  // v12: an instructor invites an organization (or an individual) to a session; nothing is shared until its
+  // leader (or that person) accepts. Joining with the session code, or being added by the program admin, needs no invitation.
+  `
+  CREATE TABLE session_invites (
+    id INTEGER PRIMARY KEY,
+    session_id INTEGER NOT NULL REFERENCES training_sessions(id) ON DELETE CASCADE,
+    org_id INTEGER REFERENCES orgs(id) ON DELETE CASCADE,
+    person_id INTEGER REFERENCES people(id) ON DELETE CASCADE,
+    invited_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK ((org_id IS NULL) <> (person_id IS NULL)),
+    UNIQUE (session_id, org_id),
+    UNIQUE (session_id, person_id)
+  );
+  `,
 ];
 // Bump when the Terms of Use or Privacy Policy change in a way people must accept again.
 const TERMS_VERSION = '2026-12-09-draft';

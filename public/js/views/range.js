@@ -96,7 +96,7 @@ export async function rangePage(el) {
     const err = h('div', { class: 'error', role: 'alert' });
     modal('Add new shooter', h('div', null, h('label', { class: 'field' }, h('span', null, 'Name'), name), h('label', { class: 'field' }, h('span', null, 'Organization'), church), err), { actions: (close) => [
       h('button', { class: 'btn secondary', onclick: close }, 'Cancel'),
-      h('button', { class: 'btn', onclick: async () => { try { const { state } = await import('../main.js'); const sid = (state.me.sessions.find((x) => x.role !== 'member' && !x.archived) || {}).id;
+      h('button', { class: 'btn', onclick: async () => { try { const { state } = await import('../main.js'); const sid = (classes.find((c) => c.id === classSel) || {}).session_id || (state.me.sessions.find((x) => x.role !== 'member' && !x.archived) || {}).id;
           const r = await A.post('/admin/people', { name: name.value, org_id: church.value || null, session_id: sid }); people = (await A.get('/admin/people')).people; close(); choose(people.find((p) => p.id === r.id)); } catch (e) { err.textContent = e.message; } } }, 'Add & select')] });
   }
 
@@ -203,12 +203,22 @@ export async function rangePage(el) {
         h('tbody', null,
           pending.map((p) => h('tr', { class: 'pending' }, h('td', null, p.church || ''), h('td', null, p.name, ' ', h('span', { class: 'badge warn' }, 'pending sync')), h('td', null, [p.body.gun, p.body.sights].filter(Boolean).join(' / ')), h('td', null, nameOf(p.course)), h('td', { class: 'r' }, fmtTime(p.body.raw_time)), h('td', { class: 'r' }, p.body.procedurals), h('td', { class: 'r' }, p.body.points_down), h('td', { class: 'r' }, h('strong', null, fmtTime(p.final))), h('td'))),
           rows.map((r) => h('tr', null, h('td', null, r.org_name || ''), h('td', null, r.person_name, h('div', { class: 'muted small' }, fmtWhen(r.recorded_at))), h('td', null, [r.gun, r.sights].filter(Boolean).join(' / ')), h('td', null, r.item_name),
-            h('td', { class: 'r' }, fmtTime(r.raw_time)), h('td', { class: 'r' }, r.procedurals ?? ''), h('td', { class: 'r' }, r.points_down ?? ''), h('td', { class: 'r' }, h('strong', null, fmtTime(r.value))),
-            h('td', { class: 'right nowrap' }, h('button', { class: 'btn secondary small', onclick: () => editResult(r) }, 'Edit'), ' ', h('button', { class: 'btn danger small', 'aria-label': `Delete ${r.person_name} ${r.item_name}`, onclick: async () => { if (await confirmDialog(`Delete ${r.person_name}’s ${r.item_name} run (${fmtTime(r.value)})?`)) { await A.del('/admin/results/' + r.id); toast('Deleted'); drawLog(); } } }, '✕')))),
+            h('td', { class: 'r' }, fmtTime(r.raw_time)), h('td', { class: 'r' }, r.procedurals ?? ''), h('td', { class: 'r' }, r.points_down ?? ''), h('td', { class: 'r' }, h('strong', null, fmtValue(r, r))),
+            h('td', { class: 'right nowrap' }, r.kind !== 'check' && h('button', { class: 'btn secondary small', onclick: () => editResult(r) }, 'Edit'), ' ', h('button', { class: 'btn danger small', 'aria-label': `Delete ${r.person_name} ${r.item_name}`, onclick: async () => { if (await confirmDialog(`Delete ${r.person_name}’s ${r.item_name} run (${fmtTime(r.value)})?`)) { await A.del('/admin/results/' + r.id); toast('Deleted'); drawLog(); } } }, '✕')))),
           !rows.length && !pending.length && h('tr', null, h('td', { colspan: 9, class: 'muted' }, st.church ? `No runs for ${st.church} yet today.` : 'Nothing yet today. Pick a shooter on the left to log the first run.'))))));
   }
 
+  /** Score courses (on target / A-zone) have no time to edit. */
+  function editPair(r) {
+    const v = h('input', { inputmode: 'numeric', value: r.value ?? '', 'aria-label': 'On target' }), v2 = h('input', { inputmode: 'numeric', value: r.value2 ?? '', 'aria-label': 'A-zone' });
+    const err = h('div', { class: 'error', role: 'alert' });
+    modal(`Edit ${r.person_name} — ${r.item_name}`, h('div', null, h('div', { class: 'row' }, h('label', { class: 'field grow' }, h('span', null, 'On target'), v), h('label', { class: 'field grow' }, h('span', null, 'A-zone'), v2)), err), { actions: (close) => [
+      h('button', { class: 'btn secondary', onclick: close }, 'Cancel'),
+      h('button', { class: 'btn', onclick: async () => { try { await A.patch('/admin/results/' + r.id, { value: v.value, value2: v2.value }); close(); toast('Updated'); drawLog(); } catch (e) { err.textContent = e.message; } } }, 'Save')] });
+  }
+
   function editResult(r) {
+    if (r.kind === 'pair') return editPair(r);
     const raw = h('input', { inputmode: 'decimal', value: r.raw_time ?? r.value, 'aria-label': 'Raw time' }), proc = h('input', { inputmode: 'numeric', value: r.procedurals ?? 0, 'aria-label': 'Procedurals' }), pd = h('input', { inputmode: 'numeric', value: r.points_down ?? 0, 'aria-label': 'Points down' });
     const gun = h('input', { value: r.gun || '', 'aria-label': 'Gun' });
     let sightsVal = r.sights || ''; // left as-is unless a side is tapped
@@ -261,8 +271,8 @@ export async function rangePage(el) {
       h('div', { class: 'row', style: 'justify-content:space-between' },
         h('h2', { style: 'margin:0' }, 'Today\u2019s class'),
         classes.length > 1 ? h('select', { 'aria-label': 'Class', style: 'width:auto', onchange: (e) => { classSel = Number(e.target.value); drawClass(); } },
-          classes.map((x) => h('option', { value: x.id, selected: x.id === c.id }, `${x.org_name}: ${x.title}, ${fmtClock(x.start_time)}`)))
-          : h('span', { class: 'muted' }, `${c.org_name}: ${c.title}, ${fmtClock(c.start_time)} to ${fmtClock(c.end_time)}`)),
+          classes.map((x) => h('option', { value: x.id, selected: x.id === c.id }, `${x.session_name}: ${x.title}, ${fmtClock(x.start_time)}`)))
+          : h('span', { class: 'muted' }, `${c.session_name}: ${c.title}, ${fmtClock(c.start_time)} to ${fmtClock(c.end_time)}`)),
       h('div', { class: 'row', style: 'margin:.6rem 0', role: 'group', 'aria-label': 'Shooting order' }, h('span', { class: 'muted small' }, 'ORDER'),
         h('div', { class: 'seg' }, [['signup', 'Sign-up'], ['church', 'Organization'], ['lastname', 'Last name'], ['course', 'Course']].map(([k, label]) =>
           h('button', { type: 'button', 'aria-pressed': String(order === k), title: k === 'course' ? `Who still needs ${courseName || 'the selected course'} goes first` : '', onclick: () => { order = k; localStorage.setItem('cst_range_order', k); drawClass(); } }, label)))),

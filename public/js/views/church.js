@@ -38,6 +38,7 @@ function logoCard(org, d) {
 }
 import { boardTable, legend, sessionPicker } from './board.js';
 import { fmtClock, fmtDay, DAYS } from '../util.js';
+import { invitesCard } from './sessions.js';
 
 export async function churchPage(el, params) {
   const orgs = (await A.get('/orgs')).orgs;
@@ -49,6 +50,7 @@ export async function churchPage(el, params) {
   const picker = orgs.length > 1 && h('select', { 'aria-label': 'Choose organization', style: 'width:auto', onchange: (e) => { location.hash = `#/church/${e.target.value}`; } }, orgs.map((o) => h('option', { value: o.id, selected: o.id === org.id }, o.name)));
   el.append(h('div', { class: 'row', style: 'margin-bottom:.4rem' }, h('h1', { style: 'margin:0' }, org.name), picker, h('span', { class: 'badge' }, `${org.people} people`)),
     h('div', { class: 'subtabs noprint' }, [['scores', 'Scoreboard & goals'], ['roster', 'Roster'], ['sessions', 'Sessions & classes'], ['settings', 'Organization settings']].map(([k, label]) => h('a', { href: `#/church/${org.id}/${k}`, 'aria-current': tab === k ? 'page' : null }, label))));
+  const inv = await invitesCard(org.id); if (inv) el.append(inv);
   const area = h('div'); el.append(area);
   if (tab === 'roster') await roster(area, org);
   else if (tab === 'sessions' || tab === 'classes') await sessionsTab(area, org);
@@ -137,13 +139,13 @@ async function sessionsTab(area, org) {
   const code = h('input', { placeholder: 'Session code from your instructor', 'aria-label': 'Session code', autocapitalize: 'characters', style: 'flex:1' });
   area.append(
     h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, 'Your sessions'),
-      h('p', { class: 'muted' }, 'Your instructor adds your organization to their session. Everyone on your roster is then in it: they see the classes, and the board shows the other organizations in that session (never organizations outside it).'),
+      h('p', { class: 'muted' }, 'Your instructor invites your organization to their session, and you accept. Everyone on your roster is then in it: they see the classes, and the board shows the other organizations in that session (never organizations outside it).'),
       d.sessions.length ? h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Session', 'Instructor', 'Dates', 'Organizations', ''].map((t) => h('th', null, t)))),
         h('tbody', null, d.sessions.map((x) => h('tr', null, h('td', null, h('strong', null, x.name), x.archived ? h('span', { class: 'badge', style: 'margin-left:.4rem' }, 'ended') : ''), h('td', null, x.instructor),
           h('td', { class: 'muted' }, x.starts_on ? `${fmtDate(x.starts_on)} to ${fmtDate(x.ends_on)}` : ''), h('td', null, String(x.churches)),
           h('td', { class: 'right' }, h('button', { class: 'btn danger small', 'aria-label': `Leave ${x.name}`, onclick: async () => {
             if (await confirmDialog(`Take ${org.name} out of “${x.name}”? Scores already shot stay in the session’s history.`, 'Leave')) { await A.del(`/sessions/${x.id}/orgs/${org.id}`); await refreshMe(); toast('Left the session'); render(); }
-          } }, 'Leave')))))) : h('p', null, h('strong', null, 'Not in a session yet. '), 'Ask your instructor to add ', org.name, ', or enter the code they gave you.'),
+          } }, 'Leave')))))) : h('p', null, h('strong', null, 'Not in a session yet. '), 'Ask your instructor to invite ', org.name, ', or enter the code they gave you.'),
       h('div', { class: 'row', style: 'margin-top:.7rem' }, code, h('button', { class: 'btn secondary', onclick: async () => {
         try { await A.post('/sessions/enroll', { code: code.value, org_id: org.id }); await refreshMe(); toast('Your organization joined the session'); render(); } catch (e) { toast(e.message, true); }
       } }, 'Join with a code'))),

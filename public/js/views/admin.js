@@ -70,8 +70,8 @@ async function users(area) {
     : h('input', { type: 'checkbox', checked: u[field], 'aria-label': `${u.name} ${label}`, onchange: async (e) => {
     try { await A.patch('/admin/users/' + u.id, { [field]: e.target.checked }); toast('Saved'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message, true); }
   } });
-  area.append(h('p', { class: 'muted' }, 'A person can be a participant, an organization admin for several organizations, a range officer and a program admin all at once. Range officers can use Range Entry but nothing else in Admin.'),
-    h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Email', 'Organization admin of', 'Range officer', 'Program admin', ''].map((t) => h('th', null, t)))),
+  area.append(h('p', { class: 'muted' }, 'A person can be a participant, an organization admin for several organizations, an instructor and a program admin all at once. Instructors run their own training sessions. Range officers are added by the instructor, on the session\u2019s own page.'),
+    h('div', { class: 'card', style: 'padding:0;overflow:auto' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, ['Name', 'Email', 'Organization admin of', 'Instructor', 'Program admin', ''].map((t) => h('th', null, t)))),
       h('tbody', null, users.map((u) => {
         const sel = h('select', { 'aria-label': `Organization for ${u.name}`, style: 'min-height:44px;width:12rem' }, orgs.map((o) => h('option', { value: o.id }, o.name)));
         return h('tr', null, h('td', null, u.name), h('td', { class: 'muted' }, u.email), h('td', null, u.admin_of || ''),

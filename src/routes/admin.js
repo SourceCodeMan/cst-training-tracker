@@ -152,6 +152,8 @@ module.exports = (ctx) => {
     const sessionId = req.body.session_id ? toId(req.body.session_id) : null;
     if (!req.user.is_admin && !sessionId) throw bad('Pick the session they are joining');
     if (sessionId && !realm.canScoreSession(db, req.user, sessionId)) throw new ApiError(403, 'You do not help run that session');
+    // Session staff can only add to organizations that are in their session, not to any roster.
+    if (!req.user.is_admin && orgId && !realm.orgSessionIds(db, orgId).includes(sessionId)) throw new ApiError(403, 'That organization is not in this session');
     const ins = db.prepare('INSERT INTO people (org_id,name,email,cwp_exp,claim_code) VALUES (?,?,?,?,?)').run(orgId, name, email, cwp, randomCode(8));
     const id = Number(ins.lastInsertRowid);
     if (sessionId && !realm.inSession(db, id, sessionId)) db.prepare('INSERT OR IGNORE INTO session_people (session_id,person_id) VALUES (?,?)').run(sessionId, id);

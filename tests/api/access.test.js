@@ -30,9 +30,10 @@ before(async () => {
   ivy = await signup(s.base, 'Ivy Instructor', 'ivy@example.com', { role: 'instructor' });
   s1 = (await ian.post('/api/sessions', { name: '2027 session' })).json.id;
   s2 = (await ivy.post('/api/sessions', { name: 'Ivy 2027' })).json.id;
-  await ian.post(`/api/sessions/${s1}/orgs`, { org_id: orgA });
-  await ian.post(`/api/sessions/${s1}/orgs`, { org_id: orgB });
-  await ivy.post(`/api/sessions/${s2}/orgs`, { org_id: orgC });
+  // The program admin adds them directly; an instructor would send an invitation (tests/api/invites.test.js).
+  await admin.post(`/api/sessions/${s1}/orgs`, { org_id: orgA });
+  await admin.post(`/api/sessions/${s1}/orgs`, { org_id: orgB });
+  await admin.post(`/api/sessions/${s2}/orgs`, { org_id: orgC });
   const c1 = (await ian.post(`/api/sessions/${s1}/classes`, { title: 'Range night', on_date: ymd(), start_time: '00:00', end_time: '23:59' })).json.id;
   const c2 = (await ivy.post(`/api/sessions/${s2}/classes`, { title: 'Ivy night', on_date: ymd(), start_time: '00:00', end_time: '23:59' })).json.id;
   aliceId = (await alice.get('/api/auth/me')).json.user.person.id;
@@ -136,10 +137,10 @@ test('a delegate has the instructor’s powers in all of their sessions; a range
   assert.equal((await del.get(`/api/board?session=${s1}`)).status, 403, 'removed delegate loses access');
 });
 
-test('a church joins a session when the instructor adds it, or with the session code', async () => {
+test('a church leader joins a session with the session code', async () => {
   const leader = await signup(s.base, 'Nina', 'nina@example.com', { role: 'leader', org_name: 'New Hope' });
   const nh = (await leader.get('/api/auth/me')).json.user.roles.orgAdminOf[0].id;
-  assert.ok((await ian.get(`/api/sessions/${s1}/org-search?q=hope`)).json.orgs.some((o) => o.id === nh), 'instructors can find any church to add');
+  assert.ok((await ian.get(`/api/sessions/${s1}/org-search?q=hope`)).json.orgs.some((o) => o.id === nh), 'instructors can find any church to invite');
   assert.equal((await alice.get(`/api/sessions/${s1}/org-search?q=hope`)).status, 403);
   const code = (await ian.get(`/api/sessions/${s1}`)).json.session.code;
   assert.equal((await leader.post('/api/sessions/enroll', { code: 'NOPE', org_id: nh })).status, 400);

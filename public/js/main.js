@@ -3,7 +3,7 @@ import * as A from './api.js';
 import { siteFooter } from './views/legal.js';
 
 // state.me is the account as the app shows it (narrowed to the "Viewing as" role); state.realMe is everything they hold.
-export const state = { me: null, realMe: null, programName: 'RangeLogix' };
+export const state = { me: null, realMe: null, programName: 'RangeLogix', emailReset: false };
 
 const views = {
   home: () => import('./views/marketing.js').then((m) => m.homePage),
@@ -18,6 +18,7 @@ const views = {
   range: () => import('./views/range.js').then((m) => m.rangePage),
   admin: () => import('./views/admin.js').then((m) => m.adminPage),
   tracker: () => import('./views/tracker.js').then((m) => m.trackerPage),
+  forgot: () => import('./views/auth.js').then((m) => m.forgotPassword),
   reset: () => import('./views/auth.js').then((m) => m.resetPassword),
   kiosk: () => import('./views/board.js').then((m) => m.kioskBoard),
   privacy: () => import('./views/legal.js').then((m) => m.privacyPage),
@@ -47,7 +48,7 @@ export async function refreshMe() {
     if (!r) throw e;
     state.offline = true;
   }
-  setMe(r.user); state.programName = r.programName || state.programName;
+  setMe(r.user); state.programName = r.programName || state.programName; state.emailReset = !!r.emailReset;
   document.title = state.programName;
 }
 
@@ -267,7 +268,7 @@ export async function render() {
   const parts = (location.hash.replace(/^#\/?/, '') || defaultRoute()).split('/');
   if (!location.hash) { history.replaceState(null, '', '#/' + parts.join('/')); }
   const name = parts[0], params = parts.slice(1);
-  const needsAuth = !['home', 'pricing', 'login', 'signup', 'reset', 'privacy', 'terms', 'disclaimer'].includes(name);
+  const needsAuth = !['home', 'pricing', 'login', 'signup', 'forgot', 'reset', 'privacy', 'terms', 'disclaimer'].includes(name);
   if (needsAuth && !state.me) { location.hash = '#/login'; return; }
   if (!views[name]) { location.hash = '#/' + defaultRoute(); return; }
   // A page that belongs to another of their roles: go to this role's home instead of showing "not allowed".

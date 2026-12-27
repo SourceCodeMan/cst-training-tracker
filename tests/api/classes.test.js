@@ -28,7 +28,7 @@ before(async () => {
   await admin.patch(`/api/people/${(await other.get('/api/auth/me')).json.user.person.id}`, { org_id: otherOrg });
   inst = await signup(base, 'Ian Instructor', 'ian@example.com', { role: 'instructor' });
   sess = (await inst.post('/api/sessions', { name: '2030 session' })).json.id;
-  await inst.post(`/api/sessions/${sess}/orgs`, { org_id: orgId });
+  await admin.post(`/api/sessions/${sess}/orgs`, { org_id: orgId });
 });
 after(() => new Promise((r) => server.close(r)));
 
@@ -37,6 +37,8 @@ test('the session’s instructor sets weekly and one-off classes; church leaders
   assert.equal((await lead.post(`/api/sessions/${sess}/classes`, { weekday: 2, start_time: '18:00', end_time: '20:00' })).status, 403);
   assert.equal((await inst.post(`/api/sessions/${sess}/classes`, { weekday: 2, start_time: '20:00', end_time: '18:00' })).status, 400);
   assert.equal((await inst.post(`/api/sessions/${sess}/classes`, { on_date: '2029-12-01', start_time: '18:00', end_time: '20:00' })).status, 400, 'past date');
+  assert.equal((await inst.post(`/api/sessions/${sess}/classes`, { on_date: '2030-02-31', start_time: '18:00', end_time: '20:00' })).status, 400, 'no such date');
+  assert.equal((await inst.post(`/api/sessions/${sess}/classes`, { weekday: null, start_time: '18:00', end_time: '20:00' })).status, 400, 'a blank day is not Sunday');
   const r = await inst.post(`/api/sessions/${sess}/classes`, { title: 'Tuesday night', weekday: 2, start_time: '18:00', end_time: '20:00' });
   assert.equal(r.status, 201); tuesday = r.json.id;
   assert.equal((await inst.post(`/api/sessions/${sess}/classes`, { title: 'Saturday qual', on_date: '2030-01-12', start_time: '09:00', end_time: '12:00' })).status, 201);

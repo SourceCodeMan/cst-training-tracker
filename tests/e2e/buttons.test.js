@@ -17,6 +17,7 @@ const { startE2E, tabletPage, signIn } = require('./helpers');
 const { client } = require('../helpers');
 
 let e2e;
+const REPORT = process.env.SWEEP_REPORT || 'button-sweep'; // set it when running roles in parallel, so reports don't overwrite each other
 const results = []; // { role, page, control, outcome, detail }
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -267,7 +268,7 @@ test('sign out works for every signed-in role', async () => {
 
 function writeReport() {
   const dir = path.join(ROOT, 'test-results'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'button-sweep.json'), JSON.stringify(results, null, 2));
+  fs.writeFileSync(path.join(dir, `${REPORT}.json`), JSON.stringify(results, null, 2));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const count = (o) => results.filter((r) => r.outcome === o).length;
   const roles = [...new Set(results.map((r) => r.role))];
@@ -278,5 +279,5 @@ function writeReport() {
 <p>${results.length} presses: <b class="pass">${count('pass')} passed</b>, <b class="fail">${count('fail')} failed</b>, <b class="no-effect">${count('no-effect')} did nothing</b>, ${count('skipped')} skipped. Generated ${new Date().toLocaleString()}.</p>
 ${roles.map((role) => `<h2>${esc(role)}</h2><table><tr><th>Page</th><th>Button</th><th>Result</th><th>What happened</th></tr>
 ${results.filter((r) => r.role === role).map((r) => `<tr><td>${esc(r.page)}</td><td>${esc(r.control)}</td><td class="${r.outcome}">${r.outcome}</td><td>${esc(r.detail)}</td></tr>`).join('')}</table>`).join('')}`;
-  fs.writeFileSync(path.join(dir, 'button-sweep.html'), html);
+  fs.writeFileSync(path.join(dir, `${REPORT}.html`), html);
 }

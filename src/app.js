@@ -5,13 +5,16 @@ const { sessionMiddleware, rateLimiter } = require('./auth');
 const { ApiError } = require('./http');
 const { makeStripe } = require('./stripe');
 const { makeSheetReader } = require('./sheetScan');
+const { makeMailer } = require('./mailer');
 const billingRoutes = require('./routes/billing');
 
-function createApp({ db, secureCookies = false, now = null, stripe = null, sheetReader = null, devBanner = false } = {}) {
+function createApp({ db, secureCookies = false, now = null, stripe = null, sheetReader = null, mailer = null, devBanner = false } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  const ctx = { db, secureCookies, now, stripe: stripe || makeStripe(), sheetReader: sheetReader || makeSheetReader(), loginLimiter: rateLimiter({ max: 10, windowMs: 15 * 60 * 1000 }), signupLimiter: rateLimiter({ max: 20, windowMs: 60 * 60 * 1000 }) };
+  const ctx = { db, secureCookies, now, stripe: stripe || makeStripe(), sheetReader: sheetReader || makeSheetReader(), mailer: mailer || makeMailer(),
+    forgotLimiter: rateLimiter({ max: 10, windowMs: 60 * 60 * 1000 }), forgotEmailLimiter: rateLimiter({ max: 3, windowMs: 60 * 60 * 1000 }),
+    loginLimiter: rateLimiter({ max: 10, windowMs: 15 * 60 * 1000 }), signupLimiter: rateLimiter({ max: 20, windowMs: 60 * 60 * 1000 }) };
   app.locals.ctx = ctx;
 
   app.use((req, res, next) => {
@@ -82,6 +85,7 @@ function createApp({ db, secureCookies = false, now = null, stripe = null, sheet
     if (err instanceof ApiError) return res.status(err.status).json({ error: err.message, ...(err.extra || {}) });
     if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Upload too large' });
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
+    if (err instanceof URIError) return res.status(400).json({ error: 'That link is not valid' });
     if (err && /UNIQUE constraint failed/.test(err.message)) return res.status(409).json({ error: 'That already exists' });
     console.error(err);
     res.status(500).json({ error: 'Something went wrong' });
