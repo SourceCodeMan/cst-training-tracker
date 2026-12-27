@@ -2,9 +2,12 @@
 // Forgot password by email, session invitations, and layouts that broke on phones and small laptops.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startE2E, tabletPage, signIn, noHorizontalScroll } = require('./helpers');
+const { startE2E, tabletPage, signIn: submitSignIn, noHorizontalScroll } = require('./helpers');
 const { signup } = require('../helpers');
 const { makeMailer } = require('../../src/mailer');
+
+/** The sign-in page has a current tab of its own, so wait for a control only a signed-in page has. */
+async function signIn(page, ...args) { await submitSignIn(page, ...args); await page.getByRole('button', { name: 'Sign out' }).waitFor(); }
 
 const PHONE = { width: 390, height: 844 };
 let e2e; const sent = [];
