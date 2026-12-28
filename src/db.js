@@ -319,6 +319,19 @@ const MIGRATIONS = [
     UNIQUE (session_id, person_id)
   );
   `,
+  // v13: an organization's leader asks someone who has an account to join the roster; they are added when they accept.
+  // `email` is what the leader typed, so the waiting list shows the leader nothing new about the person.
+  `
+  CREATE TABLE roster_invites (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    invited_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (org_id, person_id)
+  );
+  `,
 ];
 // Bump when the Terms of Use or Privacy Policy change in a way people must accept again.
 const TERMS_VERSION = '2026-12-09-draft';

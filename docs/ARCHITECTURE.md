@@ -18,6 +18,8 @@ Visibility of the *whole-team* board is a setting: `private` (default), `members
 
 Joining a session: an instructor *invites* an organization or an individual (`session_invites`); nothing is shared until its leader, or that person, accepts. The session code and the program admin add directly.
 
+Joining a roster: a leader can add new people freely, but someone who already has an account gets an invitation (`roster_invites`) and joins when they accept. The join code and the program admin add directly.
+
 Time zone: class times and check-in windows use the server's local time. The Docker image sets `TZ=America/New_York`; override `TZ` to host elsewhere.
 
 ## The board

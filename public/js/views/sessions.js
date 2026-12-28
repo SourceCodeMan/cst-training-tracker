@@ -22,6 +22,19 @@ export async function invitesCard(orgId = null) {
       h('button', { class: 'btn secondary', 'aria-label': `Decline ${i.session_name}`, onclick: answer(i, 'decline', 'Invitation declined') }, 'Decline')))));
 }
 
+/** Organizations asking this person to join their roster. Nothing when there are none. */
+export async function rosterInvitesCard() {
+  let invites;
+  try { ({ invites } = await A.get('/roster-invites')); } catch { return null; }
+  if (!invites.length) return null;
+  const answer = (i, how, msg) => async () => { try { await A.post(`/roster-invites/${i.id}/${how}`); await refreshMe(); toast(msg); render(); } catch (e) { toast(e.message, true); } };
+  return h('div', { class: 'card', style: 'margin-bottom:1rem' }, h('h2', { style: 'margin:0 0 .3rem' }, 'Organization invitations'), invites.map((i) => h('div', { class: 'row', style: 'justify-content:space-between;padding:.6rem 0;border-top:1px solid var(--line)' },
+    h('div', { class: 'grow' }, h('strong', null, `${i.org_name} wants to add you to its roster`),
+      h('div', { class: 'muted small' }, 'If you accept, its leaders can see and edit your profile, permit date and all of your scores, and you join the sessions it is in. You can leave from Edit profile.')),
+    h('div', { class: 'row' }, h('button', { class: 'btn', 'aria-label': `Accept ${i.org_name}`, onclick: answer(i, 'accept', 'You joined ' + i.org_name) }, 'Accept'),
+      h('button', { class: 'btn secondary', 'aria-label': `Decline ${i.org_name}`, onclick: answer(i, 'decline', 'Invitation declined') }, 'Decline')))));
+}
+
 /** Invitations sent from this session that nobody has answered yet. */
 const waitingList = (id, list, act) => (list.length ? h('div', { style: 'margin-top:.6rem' }, h('div', { class: 'muted small' }, 'INVITED, NOT ACCEPTED YET'), list.map((i) => h('div', { class: 'row', style: 'justify-content:space-between;padding:.25rem 0' }, i.name,
   h('button', { class: 'btn secondary small', 'aria-label': `Cancel invitation for ${i.name}`, onclick: act(() => A.del(`/sessions/${id}/invites/${i.id}`), 'Invitation cancelled') }, 'Cancel')))) : null);

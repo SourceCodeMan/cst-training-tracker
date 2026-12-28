@@ -244,6 +244,7 @@ module.exports = (ctx) => {
     const gate = billing.canAddPeople(db, org.id);
     if (!gate.ok) throw bad(gate.reason);
     db.prepare('UPDATE people SET org_id=? WHERE id=?').run(org.id, person.id);
+    db.prepare('DELETE FROM roster_invites WHERE org_id=? AND person_id=?').run(org.id, person.id);
     audit(db, req.user, 'org.join', org.id);
     res.json({ ok: true, ...loadMe(db, req.user.id) });
   });

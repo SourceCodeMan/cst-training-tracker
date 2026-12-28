@@ -65,6 +65,30 @@ test('an instructor invites an organization; its leader accepts it on a phone', 
   assert.deepEqual([...ip.errors, ...lp.errors], []);
 });
 
+test('a leader invites someone with an account to the roster; they accept on a phone', async () => {
+  const lead = await signup(e2e.base, 'Rae Roster', 'rae@example.test', { role: 'leader', org_name: 'Roster Org' });
+  const org = (await lead.get('/api/orgs')).json.orgs[0].id;
+  await signup(e2e.base, 'Joe Joiner', 'joe@example.test');
+  const lp = await tabletPage(e2e, PHONE);
+  await signIn(lp, e2e, 'rae@example.test', 'password-123');
+  await lp.goto2(`church/${org}/roster`);
+  await lp.getByLabel('Full name').fill('Joe'); await lp.getByLabel('Email').fill('joe@example.test');
+  await lp.getByRole('button', { name: 'Add', exact: true }).tap();
+  await lp.getByRole('button', { name: 'Cancel invitation for joe@example.test' }).waitFor();
+  await lp.getByRole('heading', { name: 'Roster (1)' }).waitFor();
+  assert.ok(await noHorizontalScroll(lp));
+
+  const jp = await tabletPage(e2e, PHONE);
+  await signIn(jp, e2e, 'joe@example.test', 'password-123');
+  await jp.getByText('Roster Org wants to add you to its roster').waitFor();
+  assert.ok(await noHorizontalScroll(jp));
+  if (process.env.SHOT_DIR) { await jp.screenshot({ path: `${process.env.SHOT_DIR}/roster-invite.png` }); await lp.screenshot({ path: `${process.env.SHOT_DIR}/roster-waiting.png` }); }
+  await jp.getByRole('button', { name: 'Accept Roster Org' }).tap();
+  await jp.getByText('wants to add you').waitFor({ state: 'detached' });
+  assert.deepEqual((await lead.get('/api/orgs/' + org)).json.roster.map((x) => x.name), ['Joe Joiner', 'Rae Roster']);
+  assert.deepEqual([...lp.errors, ...jp.errors], []);
+});
+
 test('a walk-in added at Range Entry joins the session of the class being run', async () => {
   const inst = await signup(e2e.base, 'Two Sessions', 'two@example.test', { role: 'instructor' });
   const tonight = (await inst.post('/api/sessions', { name: 'Tonight' })).json.id;

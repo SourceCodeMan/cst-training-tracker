@@ -6,6 +6,7 @@ const { bad, forbidden, notFound, str, toId, optNum, audit, getSettings, EMAIL_R
 const { loadBoard, personDetail, activeItems, permitInfo, sessionList } = require('../boardData');
 const { csvCell, normDate } = require('../practiscore');
 const billing = require('../billing');
+const { tx } = require('../db');
 
 module.exports = (ctx) => {
   const { db } = ctx;
@@ -77,13 +78,13 @@ module.exports = (ctx) => {
     if (req.body.email !== undefined) { email = str(req.body.email, 200).toLowerCase() || null; if (email && !EMAIL_RE.test(email)) throw bad('Invalid email'); }
     let cwp = p.cwp_exp;
     if (req.body.cwp_exp !== undefined) { const raw = str(req.body.cwp_exp, 20); cwp = raw ? normDate(raw) : null; if (raw && !cwp) throw bad('Date must look like 2029-07-15 or 7/15/2029'); }
-    // Church: a shooter can leave theirs (go Independent); joining one takes its join code (/auth/join) or its
-    // leader adding them by email, so nobody can walk into a church's sessions uninvited. Program admins can set anyone's.
+    // Church: a shooter can leave theirs (go Independent); joining one takes its join code (/auth/join) or
+    // accepting its leader's invitation, so nobody can walk into a church's sessions uninvited. Program admins can set anyone's.
     let orgId = p.org_id;
     if (req.body.org_id !== undefined) {
       if (!(req.user.is_admin || p.user_id === req.user.id)) throw forbidden('Only the shooter or a program admin can change their organization');
       orgId = req.body.org_id === null || req.body.org_id === '' ? null : getOrg(toId(req.body.org_id)).id;
-      if (orgId && orgId !== p.org_id && !req.user.is_admin) throw forbidden('To join an organization, enter its join code, or ask its leader to add you by your email.');
+      if (orgId && orgId !== p.org_id && !req.user.is_admin) throw forbidden('To join an organization, enter its join code, or ask its leader to invite you by your email.');
       if (orgId && orgId !== p.org_id && getOrg(orgId).archived_at) throw bad('That organization is no longer active');
       if (orgId && orgId !== p.org_id) { const gate = billing.canAddPeople(db, orgId); if (!gate.ok) throw bad(gate.reason); }
     }
@@ -151,7 +152,8 @@ module.exports = (ctx) => {
     const sessions = ids.length ? db.prepare(`SELECT s.id,s.name,s.starts_on,s.ends_on,s.archived_at IS NOT NULL AS archived,COALESCE(u.business_name,u.name,'Program') AS instructor,
       (SELECT COUNT(*) FROM session_orgs x WHERE x.session_id=s.id) AS churches
       FROM training_sessions s LEFT JOIN users u ON u.id=s.owner_user_id WHERE s.id IN (${ids.map(() => '?').join(',')}) ORDER BY COALESCE(s.starts_on,s.created_at) DESC`).all(...ids).map((x) => ({ ...x, archived: !!x.archived })) : [];
-    res.json({ org: orgView(o, true), admins, sessions, roster: roster.map((p) => ({ ...p, cwp_status: permitInfo(db, p.cwp_exp), has_account: !!p.has_account, claim_code: p.has_account ? undefined : p.claim_code })) });
+    const invites = db.prepare('SELECT id,email FROM roster_invites WHERE org_id=? ORDER BY id').all(id);
+    res.json({ org: orgView(o, true), admins, sessions, invites, roster: roster.map((p) => ({ ...p, cwp_status: permitInfo(db, p.cwp_exp), has_account: !!p.has_account, claim_code: p.has_account ? undefined : p.claim_code })) });
   });
 
   r.patch('/orgs/:id', requireUser, (req, res) => {
@@ -221,8 +223,17 @@ module.exports = (ctx) => {
     if (email) {
       const existing = db.prepare('SELECT p.* FROM people p LEFT JOIN users u ON u.id=p.user_id WHERE lower(u.email)=? OR lower(p.email)=? ORDER BY p.user_id IS NULL LIMIT 1').get(email, email);
       if (existing && existing.org_id === id) throw bad(`${existing.name} is already on your roster`);
-      if (existing && existing.org_id != null) throw bad(`${existing.name} is on another organization’s roster. They can leave it from their profile, or that organization can remove them.`);
+      if (existing && existing.org_id != null) throw bad('That person is on another organization’s roster. They can leave it from their profile, or that organization can remove them.');
+      // A leader sees and edits everything about the people on their roster, so someone who is already in the app
+      // has to accept first. The program admin, and leaders adding themselves, add directly.
+      if (existing && !(req.user.is_admin || existing.user_id === req.user.id)) {
+        if (existing.user_id == null) throw bad('Someone with that email has a training record but no account yet. Ask them to create an account, then add them here.');
+        db.prepare('INSERT OR IGNORE INTO roster_invites (org_id,person_id,email,invited_by) VALUES (?,?,?,?)').run(id, existing.id, email, req.user.id);
+        audit(db, req.user, 'org.invite_person', `${id}:${existing.id}`);
+        return res.status(201).json({ invited: true });
+      }
       if (existing) {
+        db.prepare('DELETE FROM roster_invites WHERE org_id=? AND person_id=?').run(id, existing.id);
         db.prepare('UPDATE people SET org_id=?, cwp_exp=COALESCE(?,cwp_exp) WHERE id=?').run(id, cwp, existing.id);
         audit(db, req.user, 'org.add_existing', `${id}:${existing.id}`);
         return res.status(201).json({ id: existing.id, linked: true, name: existing.name });
@@ -231,6 +242,35 @@ module.exports = (ctx) => {
     const code = randomCode(8);
     const ins = db.prepare('INSERT INTO people (org_id,name,email,cwp_exp,claim_code) VALUES (?,?,?,?,?)').run(id, name, email, cwp, code);
     res.status(201).json({ id: Number(ins.lastInsertRowid), claim_code: code });
+  });
+
+  // ---- Roster invitations: the leader can take one back; only the person can answer it ----
+  r.delete('/orgs/:id/invites/:iid', requireUser, (req, res) => {
+    const id = toId(req.params.id); getOrg(id); mustOrgAdmin(req, id);
+    db.prepare('DELETE FROM roster_invites WHERE id=? AND org_id=?').run(toId(req.params.iid), id);
+    audit(db, req.user, 'org.invite_cancel', `${id}:${req.params.iid}`);
+    res.json({ ok: true });
+  });
+  r.get('/roster-invites', requireUser, (req, res) => {
+    const pid = req.user.person ? req.user.person.id : null;
+    res.json({ invites: pid == null ? [] : db.prepare('SELECT i.id,o.name AS org_name FROM roster_invites i JOIN orgs o ON o.id=i.org_id WHERE i.person_id=? AND o.archived_at IS NULL ORDER BY i.id').all(pid) });
+  });
+  r.post('/roster-invites/:iid/:answer(accept|decline)', requireUser, (req, res) => {
+    const i = db.prepare('SELECT * FROM roster_invites WHERE id=?').get(toId(req.params.iid));
+    if (!i || !req.user.person || req.user.person.id !== i.person_id) throw notFound('That invitation is no longer there');
+    const accept = req.params.answer === 'accept';
+    if (accept) {
+      const p = getPerson(i.person_id);
+      if (getOrg(i.org_id).archived_at) throw bad('That organization is no longer active');
+      if (p.org_id != null && p.org_id !== i.org_id) throw bad('You are already on an organization’s roster. Leave it from your profile first.');
+      if (p.org_id == null) { const gate = billing.canAddPeople(db, i.org_id); if (!gate.ok) throw bad(gate.reason); }
+    }
+    tx(db, () => {
+      if (accept) db.prepare('UPDATE people SET org_id=? WHERE id=?').run(i.org_id, i.person_id);
+      db.prepare('DELETE FROM roster_invites WHERE id=?').run(i.id);
+      audit(db, req.user, `org.invite_${req.params.answer}`, `${i.org_id}:${i.person_id}`);
+    });
+    res.json({ ok: true });
   });
 
   // Take someone off this church's roster (their scores are kept; they become Independent).

@@ -150,10 +150,12 @@ test('a church leader joins a session with the session code', async () => {
   assert.equal((await leader.del(`/api/sessions/${s1}/orgs/${nh}`)).status, 200, 'and can leave');
 });
 
-test('a church adds someone who already has an account by their email', async () => {
+test('a church invites someone who already has an account by their email', async () => {
   const sam = await signup(s.base, 'Sam Solo', 'sam@example.com');
   const r = await lee.post(`/api/orgs/${orgA}/people`, { name: 'Sam', email: 'SAM@example.com' });
-  assert.equal(r.status, 201); assert.equal(r.json.linked, true);
+  assert.equal(r.status, 201); assert.equal(r.json.invited, true);
+  const [inv] = (await sam.get('/api/roster-invites')).json.invites;
+  assert.equal((await sam.post(`/api/roster-invites/${inv.id}/accept`)).status, 200);
   const me = (await sam.get('/api/auth/me')).json.user;
   assert.equal(me.person.org.name, 'Church A');
   assert.deepEqual(me.sessions.map((x) => x.name), ['2027 session'], 'their church’s session comes with it');
