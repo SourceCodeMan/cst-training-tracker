@@ -5,7 +5,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
-const { startE2E, tabletPage, signIn, smallTargets, noHorizontalScroll, TABLET_PORTRAIT, openRange, saveRun } = require('./helpers');
+const { startE2E, tabletPage, signIn, smallTargets, noHorizontalScroll, wideElements, TABLET_PORTRAIT, openRange, saveRun } = require('./helpers');
 const { client, scoreRun } = require('../helpers');
 
 const SHOTS = process.env.SHOTS_DIR;
@@ -62,6 +62,8 @@ test('participant sees only their session on the board, and cannot open admin', 
   await page.getByText('Admins only').waitFor();
   await page.goto2('board');
   await page.getByRole('button', { name: 'Everyone in session' }).tap();
+  // The "My organization" board is already on screen, so wait until the session-wide one has loaded.
+  await page.getByText(/^Everyone in this session ·/).waitFor();
   await page.locator('.board').waitFor();
   const text = await page.locator('main').innerText();
   assert.match(text, /Riverside Chapel/, 'a church in the same session');
@@ -112,7 +114,7 @@ test('range entry: touch targets are big enough and nothing overflows in either 
     await page.goto2('range');
     await page.getByRole('heading', { name: 'Log a run' }).waitFor();
     assert.deepEqual(await smallTargets(page, 44), []);
-    assert.equal(await noHorizontalScroll(page), true, 'no sideways page scroll');
+    assert.equal(await noHorizontalScroll(page), true, 'no sideways page scroll: ' + (await wideElements(page)).join('; '));
     await page.goto2('me').catch(() => {});
     await page.close();
   }

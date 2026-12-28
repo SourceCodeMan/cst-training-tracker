@@ -51,7 +51,7 @@ journey(test, 'Range officer runs a range day', 'Volunteer range officer (not an
     for (let i = 0; i < procs; i++) await ro.getByRole('button', { name: '# Procedurals plus' }).tap();
     if (who === 'Casey') await step(ro, 'Casey’s A2 run: raw 47.10 with one procedural, so the final shows 50.10.');
     await saveRun(ro); // not signed up yet: Robin signs them up at the door
-    await ro.getByText(/^Saved /).first().waitFor();
+    await ro.locator('.toast', { hasText: new RegExp('^Saved ' + who) }).first().waitFor();
   }
   await step(ro, 'Both runs are in the session log, newest first.');
 
@@ -178,7 +178,8 @@ journey(test, 'TV at the range shows the session board', 'Anyone walking past th
   await signIn(tv, e2e, 'instructor@example.test');
   await tv.goto2('board');
   await tv.getByRole('link', { name: 'TV mode' }).click();
-  await tv.locator('table.board').waitFor();
+  // The normal board's table is still on screen for a moment, so wait for the TV page itself.
+  await tv.locator('body.kiosk table.board').waitFor();
   assert.equal(await tv.locator('.topbar').isVisible(), false);
   assert.equal(await tv.locator('table.board td.name').filter({ hasText: /\S/ }).count() > 5, true);
   assert.equal(await tv.locator('table.board th', { hasText: 'SC CWP' }).count(), 0, 'no permit dates on a public screen');

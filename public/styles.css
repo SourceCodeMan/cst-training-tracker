@@ -102,7 +102,7 @@ table.board { border-collapse: separate; border-spacing: 0; width: 100%; font-si
 .legend { display: flex; gap: 1rem; flex-wrap: wrap; font-size: .85rem; align-items: center; } .sw { display: inline-block; width: 1.1rem; height: 1.1rem; border: 1px solid #333; vertical-align: -3px; margin-right: .3rem; }
 
 /* Range entry */
-.rangegrid { display: grid; grid-template-columns: minmax(340px, 460px) 1fr; gap: 1rem; align-items: start; }
+.rangegrid { display: grid; grid-template-columns: minmax(340px, 460px) minmax(0, 1fr); gap: 1rem; align-items: start; } /* minmax(0,…): a wide session log scrolls inside its card, not the whole page */
 .rangeform { position: sticky; top: 76px; max-height: calc(100vh - 92px); overflow-y: auto; overflow-x: hidden; padding-bottom: 0; }
 .steps { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin-top: .6rem; }
 .steps > * { min-width: 0; }
