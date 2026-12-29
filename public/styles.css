@@ -138,7 +138,7 @@ tr.pending td { background: #fff8e1; }
 @media (max-width: 1400px) { .topbar:has(.view-as-box) { flex-wrap: wrap; row-gap: 0; } .topbar:has(.view-as-box) .tabs { order: 3; flex-basis: 100%; } .topbar:has(.view-as-box) .userbox { margin-left: auto; } .topbar:has(.view-as-box) ~ main .rangeform { top: 128px; max-height: calc(100vh - 144px); } }
 @media (max-width: 960px) { .topbar { flex-wrap: wrap; row-gap: 0; } .tabs { order: 3; flex-basis: 100%; } .userbox { margin-left: auto; } }
 @media (max-width: 600px) { .card:has(> table.plain) { overflow-x: auto; } } /* a wide list scrolls inside its card, not the whole page */
-@media (max-width: 420px) { .topbar:not(:has(.userbox)) .tabs { gap: 0; justify-content: space-between; } .topbar:not(:has(.userbox)) .tabs a { padding: 0 .5rem; font-size: .95rem; } } /* signed out on a phone: "Create account" fits on screen */
+@media (max-width: 420px) { .topbar:not(:has(.userbox)) .tabs { gap: 0; justify-content: space-between; } .topbar:not(:has(.userbox)) .tabs a { padding: 0 .5rem; font-size: .95rem; } .topbar:not(:has(.userbox)) .tabs a[href="#/home"] { display: none; } } /* signed out on a phone: "Create account" fits on screen (the logo goes home) */
 @media (max-width: 700px) { :root { font-size: 17px; } .brand span { display: none; } main { padding: .7rem; } }
 @media print {
   @page { size: landscape; margin: .4in; }

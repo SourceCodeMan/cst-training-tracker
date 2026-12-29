@@ -66,6 +66,8 @@ async function signIn(page, e2e, email, password = 'demo-password') {
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).tap();
+  // The sign-in page has a current tab too, so wait for something only a signed-in page has.
+  await page.waitForSelector('.userbox');
   await page.waitForSelector('.tabs a[aria-current="page"]');
 }
 

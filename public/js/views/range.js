@@ -270,7 +270,7 @@ export async function rangePage(el) {
     classWrap.append(h('div', { class: 'card', style: 'margin-bottom:1rem' },
       h('div', { class: 'row', style: 'justify-content:space-between' },
         h('h2', { style: 'margin:0' }, 'Today\u2019s class'),
-        classes.length > 1 ? h('select', { 'aria-label': 'Class', style: 'width:auto', onchange: (e) => { classSel = Number(e.target.value); drawClass(); } },
+        classes.length > 1 ? h('select', { 'aria-label': 'Class', style: 'width:auto;max-width:100%;min-width:0', onchange: (e) => { classSel = Number(e.target.value); drawClass(); } },
           classes.map((x) => h('option', { value: x.id, selected: x.id === c.id }, `${x.session_name}: ${x.title}, ${fmtClock(x.start_time)}`)))
           : h('span', { class: 'muted' }, `${c.session_name}: ${c.title}, ${fmtClock(c.start_time)} to ${fmtClock(c.end_time)}`)),
       h('div', { class: 'row', style: 'margin:.6rem 0', role: 'group', 'aria-label': 'Shooting order' }, h('span', { class: 'muted small' }, 'ORDER'),

@@ -2,12 +2,9 @@
 // Forgot password by email, session invitations, and layouts that broke on phones and small laptops.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startE2E, tabletPage, signIn: submitSignIn, noHorizontalScroll, wideElements } = require('./helpers');
+const { startE2E, tabletPage, signIn, noHorizontalScroll, wideElements } = require('./helpers');
 const { signup } = require('../helpers');
 const { makeMailer } = require('../../src/mailer');
-
-/** The sign-in page has a current tab of its own, so wait for a control only a signed-in page has. */
-async function signIn(page, ...args) { await submitSignIn(page, ...args); await page.getByRole('button', { name: 'Sign out' }).waitFor(); }
 
 const PHONE = { width: 390, height: 844 };
 let e2e; const sent = [];
@@ -131,9 +128,12 @@ test('the program admin can see every tab on a tablet and a small laptop', async
 });
 
 const SMALL = { width: 360, height: 740 };
+/** Phones differ in font width, so check the layout with a wide one. */
+const WIDE_FONT = () => addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '* { font-family: Verdana, "DejaVu Sans" !important; }'; document.head.append(s); });
 
 test('small phone, signed out: "Create account" is fully on screen', async () => {
   const p = await tabletPage(e2e, SMALL);
+  await p.addInitScript(WIDE_FONT);
   await p.goto2('home');
   const box = await p.locator('.tabs').getByRole('link', { name: 'Create account' }).boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= SMALL.width, JSON.stringify(box));
@@ -152,9 +152,10 @@ test('a new instructor’s empty Team Board points to creating a session', async
 
 test('small phone: no staff screen scrolls sideways', async () => {
   const p = await tabletPage(e2e, SMALL);
+  await p.addInitScript(WIDE_FONT);
   await signIn(p, e2e, 'admin@example.test');
   const sid = e2e.db.prepare('SELECT id FROM training_sessions ORDER BY id').get().id;
-  const routes = ['sessions', 'sessions/' + sid, 'range', 'board', ...['people', 'orgs', 'users', 'courses', 'import', 'settings', 'billing', 'activity'].map((t) => 'admin/' + t),
+  const routes = ['sessions', 'sessions/' + sid, 'range', 'board', ...['people', 'churches', 'users', 'courses', 'import', 'settings', 'billing', 'activity'].map((t) => 'admin/' + t),
     ...['', '/roster', '/sessions', '/settings'].map((t) => 'church/1' + t)];
   const wide = [];
   for (const r of routes) {
