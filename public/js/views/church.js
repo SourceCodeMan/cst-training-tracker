@@ -1,4 +1,4 @@
-import { h, clear, toast, modal, confirmDialog, fmtDate } from '../util.js';
+import { h, clear, toast, nPeople, modal, confirmDialog, fmtDate } from '../util.js';
 import * as A from '../api.js';
 import { state, render, refreshMe } from '../main.js';
 
@@ -48,7 +48,7 @@ export async function churchPage(el, params) {
   const org = orgs.find((o) => o.id === id) || orgs[0];
 
   const picker = orgs.length > 1 && h('select', { 'aria-label': 'Choose organization', style: 'width:auto', onchange: (e) => { location.hash = `#/church/${e.target.value}`; } }, orgs.map((o) => h('option', { value: o.id, selected: o.id === org.id }, o.name)));
-  el.append(h('div', { class: 'row', style: 'margin-bottom:.4rem' }, h('h1', { style: 'margin:0' }, org.name), picker, h('span', { class: 'badge' }, `${org.people} people`)),
+  el.append(h('div', { class: 'row', style: 'margin-bottom:.4rem' }, h('h1', { style: 'margin:0' }, org.name), picker, h('span', { class: 'badge' }, nPeople(org.people))),
     h('div', { class: 'subtabs noprint' }, [['scores', 'Scoreboard & goals'], ['roster', 'Roster'], ['sessions', 'Sessions & classes'], ['settings', 'Organization settings']].map(([k, label]) => h('a', { href: `#/church/${org.id}/${k}`, 'aria-current': tab === k ? 'page' : null }, label))));
   const inv = await invitesCard(org.id); if (inv) el.append(inv);
   const area = h('div'); el.append(area);
@@ -125,7 +125,7 @@ async function planCard(org, d) {
   };
   return h('div', { class: 'card', style: 'margin-top:1rem' },
     h('h3', null, 'Plan', cfg.test_mode ? h('span', { class: 'badge warn', style: 'margin-left:.5rem' }, 'Stripe test mode') : ''),
-    h('p', null, `${b.plan_label} · ${b.status}`, ' · ', `${d.org.people}${b.seat_limit ? ' of ' + b.seat_limit : ''} people`, b.renews ? ` · renews ${fmtDate(b.renews.slice(0, 10))}` : ''),
+    h('p', null, `${b.plan_label} · ${b.status}`, ' · ', b.seat_limit ? `${d.org.people} of ${b.seat_limit} people` : nPeople(d.org.people), b.renews ? ` · renews ${fmtDate(b.renews.slice(0, 10))}` : ''),
     cfg.enabled
       ? h('div', null,
         h('div', { class: 'row' }, ...cfg.tiers.map((t) => h('button', { class: 'btn secondary', onclick: go(`/orgs/${org.id}/billing/checkout`, { tier: t }) }, 'Choose ' + (TIER_NAMES[t] || t))),

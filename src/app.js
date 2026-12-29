@@ -8,14 +8,31 @@ const { makeSheetReader } = require('./sheetScan');
 const { makeMailer } = require('./mailer');
 const billingRoutes = require('./routes/billing');
 
+// Browsers must check for a newer copy every time. "private" matters: without it Cloudflare swaps in its own 4-hour
+// browser cache, and after a deploy people run a mix of old and new screens.
+const FRESH = 'private, no-cache';
+const PAGES = ['home', 'pricing', 'login', 'signup', 'forgot', 'privacy', 'terms', 'disclaimer', 'me', 'board', 'sessions', 'range', 'tracker', 'admin'];
+
 function createApp({ db, secureCookies = false, now = null, stripe = null, sheetReader = null, mailer = null, devBanner = false } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   const ctx = { db, secureCookies, now, stripe: stripe || makeStripe(), sheetReader: sheetReader || makeSheetReader(), mailer: mailer || makeMailer(),
     forgotLimiter: rateLimiter({ max: 10, windowMs: 60 * 60 * 1000 }), forgotEmailLimiter: rateLimiter({ max: 3, windowMs: 60 * 60 * 1000 }),
-    loginLimiter: rateLimiter({ max: 10, windowMs: 15 * 60 * 1000 }), signupLimiter: rateLimiter({ max: 20, windowMs: 60 * 60 * 1000 }) };
+    loginLimiter: rateLimiter({ max: 10, windowMs: 15 * 60 * 1000 }), 
+    // A whole class signs up at once from the range's one Wi-Fi address.
+    signupLimiter: rateLimiter({ max: 150, windowMs: 60 * 60 * 1000 }) };
   app.locals.ctx = ctx;
+
+  // Live site only: send http:// and www. visitors to the one https:// address. The sign-in cookie is https-only
+  // and belongs to one address, so signing in anywhere else silently fails. Direct requests have no such header.
+  if (secureCookies) app.use((req, res, next) => {
+    const proto = req.headers['x-forwarded-proto'], host = String(req.headers.host || '');
+    if (!proto) return next();
+    if (/^https/.test(proto)) res.set('Strict-Transport-Security', 'max-age=31536000');
+    if (/^https/.test(proto) && !host.startsWith('www.')) return next();
+    res.redirect(308, 'https://' + host.replace(/^www\./, '') + req.originalUrl);
+  });
 
   app.use((req, res, next) => {
     res.set({
@@ -74,11 +91,17 @@ function createApp({ db, secureCookies = false, now = null, stripe = null, sheet
     const banner = '<div class="dev-banner">Site under development</div>';
     const sendShell = (_req, res) => {
       const html = fs.readFileSync(shellPath, 'utf8').replace('<body>', `<body>\n  ${banner}`);
-      res.set('Cache-Control', 'public, max-age=0').type('html').send(html);
+      res.set('Cache-Control', FRESH).type('html').send(html);
     };
     app.get(['/', '/index.html'], sendShell);
   }
-  app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'], maxAge: 0 }));
+  app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'], cacheControl: false, setHeaders: (res) => res.set('Cache-Control', FRESH) }));
+  // Typed or shared addresses without the "#": rangelogix.com/signup, /privacy. Anything else unknown gets the home page link.
+  app.get('/:page', (req, res, next) => (PAGES.includes(req.params.page.toLowerCase()) ? res.redirect(302, '/#/' + req.params.page.toLowerCase()) : next()));
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || !req.accepts('html')) return next();
+    res.status(404).type('html').send('<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found</title><body style="font-family:system-ui,sans-serif;padding:2rem"><h1>Page not found</h1><p><a href="/">Go to the home page</a></p></body></html>');
+  });
 
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, _next) => {

@@ -92,6 +92,7 @@ export function privacyPage(el) {
       ['keep', 'How long we keep information',
         ul('Active accounts, rosters and training records are kept while the account or Organization is active, so that training history is available.',
           'When a person or Organization is archived, the records are kept for five (5) years and then permanently deleted. This preserves training history for safety and liability purposes for a reasonable period.',
+          'Routine backup copies are replaced on a rolling basis, so deleted information can remain in a backup for about two weeks.',
           'If you delete your login, your account is removed, but training records your Organization or Instructor holds about you stay with that roster until they are archived and age out, unless you ask us to delete them as described below.',
           'Server logs are kept for a short period and rotated automatically. Payment and transaction records are kept as long as tax and accounting law requires.',
           'Score-sheet photos are used to read the sheet and are not stored by the Service after reading. [Confirm against the provider’s retention terms.]')],

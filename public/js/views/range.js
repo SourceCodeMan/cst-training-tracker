@@ -1,4 +1,4 @@
-import { h, clear, toast, modal, confirmDialog, fmtTime, fmtValue, fmtWhen, debounce, fmtClock } from '../util.js';
+import { h, clear, toast, nPeople, modal, confirmDialog, fmtTime, fmtValue, fmtWhen, debounce, fmtClock } from '../util.js';
 import * as A from '../api.js';
 
 const QKEY = 'cst_range_queue_v1';
@@ -77,13 +77,13 @@ export async function rangePage(el) {
     function drawList() {
       clear(list);
       const pool = people.filter((p) => atChurch(p.org_name));
-      const q = st.q.trim().toLowerCase(); if (!q) { list.append(h('p', { class: 'muted small' }, st.church ? `${pool.length} people at ${st.church}` : `${people.length} people on the roster`)); return; }
+      const q = st.q.trim().toLowerCase(); if (!q) { list.append(h('p', { class: 'muted small' }, st.church ? `${nPeople(pool.length)} at ${st.church}` : `${nPeople(people.length)} on the roster`)); return; }
       // Churches whose name matches: clicking one shows only that church's runs on the right.
       const churches = st.church ? [] : [...new Set([...orgs.map((o) => o.name), ...people.map((p) => p.org_name).filter(Boolean)])].filter((n) => n.toLowerCase().includes(q)).sort().slice(0, 5);
       const hits = pool.filter((p) => p.name.toLowerCase().includes(q) || (p.org_name || '').toLowerCase().includes(q)).slice(0, 12);
       if (!churches.length && !hits.length) { list.append(h('p', { class: 'muted' }, 'No match. Use “Add new shooter” below.')); return; }
       list.append(h('div', { class: 'picklist' },
-        churches.map((n) => h('button', { type: 'button', class: 'church-pick', onclick: () => setChurch(n) }, h('strong', null, n), h('span', { class: 'muted' }, `Organization · ${people.filter((p) => p.org_name === n).length} people`))),
+        churches.map((n) => h('button', { type: 'button', class: 'church-pick', onclick: () => setChurch(n) }, h('strong', null, n), h('span', { class: 'muted' }, `Organization · ${nPeople(people.filter((p) => p.org_name === n).length)}`))),
         hits.map((p) => h('button', { type: 'button', onclick: () => choose(p) }, h('strong', null, p.name), h('span', { class: 'muted' }, p.org_name || 'Independent')))));
     }
     pickWrap.append(input, list, h('button', { class: 'btn secondary small', style: 'margin-top:.6rem', onclick: addShooter }, '+ Add new shooter'));

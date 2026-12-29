@@ -3,7 +3,7 @@
 // fall back to the last copy. API responses are cached only for GETs that succeeded, so a range
 // tablet that reloads with no signal can still open Range Entry and queue runs.
 // Signing out deletes these caches (see signOut in js/main.js), so a shared tablet keeps nothing.
-const VERSION = 'rangelogix-v20';
+const VERSION = 'rangelogix-v21';
 const SHELL = ['/', '/index.html', '/styles.css', '/manifest.webmanifest', '/icon.svg', '/favicon.svg', '/img/hero.svg', '/js/main.js', '/js/api.js', '/js/util.js',
   '/js/views/auth.js', '/js/views/person.js', '/js/views/board.js', '/js/views/church.js', '/js/views/range.js', '/js/views/admin.js', '/js/views/marketing.js', '/js/views/sessions.js', '/js/views/legal.js',
   '/js/views/tracker.js', '/js/shotdetect.mjs'];
@@ -11,7 +11,7 @@ const SHELL = ['/', '/index.html', '/styles.css', '/manifest.webmanifest', '/ico
 const NEVER_CACHE = /^\/api\/(billing|stripe|auth\/(?!me$))/;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
@@ -25,7 +25,8 @@ self.addEventListener('fetch', (e) => {
   if (/\.(csv|apk)$/.test(url.pathname) || NEVER_CACHE.test(url.pathname)) return; // always straight to the network
   e.respondWith((async () => {
     try {
-      const res = await fetch(req);
+      // 'no-cache' = ask the server whether it changed, so screens from before an update are never mixed with new ones.
+      const res = await (req.mode === 'navigate' ? fetch(req) : fetch(req, { cache: 'no-cache' }));
       if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
       return res;
     } catch (err) {

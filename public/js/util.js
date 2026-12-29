@@ -45,6 +45,7 @@ export function confirmDialog(message, okLabel = 'Delete') {
   });
 }
 
+export const nPeople = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
 export const fmtTime = (v) => (v == null ? '' : Number(v).toFixed(2));
 export function fmtValue(item, best) {
   if (!best) return '';

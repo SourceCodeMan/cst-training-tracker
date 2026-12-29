@@ -2,7 +2,7 @@
 // Forgot password by email, session invitations, and layouts that broke on phones and small laptops.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startE2E, tabletPage, signIn: submitSignIn, noHorizontalScroll } = require('./helpers');
+const { startE2E, tabletPage, signIn: submitSignIn, noHorizontalScroll, wideElements } = require('./helpers');
 const { signup } = require('../helpers');
 const { makeMailer } = require('../../src/mailer');
 
@@ -128,4 +128,40 @@ test('the program admin can see every tab on a tablet and a small laptop', async
     assert.ok(!/\bnull\b/.test(await p.locator('main').innerText()), 'no missing names on Range Entry');
     if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/admin-${viewport.width}.png` });
   }
+});
+
+const SMALL = { width: 360, height: 740 };
+
+test('small phone, signed out: "Create account" is fully on screen', async () => {
+  const p = await tabletPage(e2e, SMALL);
+  await p.goto2('home');
+  const box = await p.locator('.tabs').getByRole('link', { name: 'Create account' }).boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= SMALL.width, JSON.stringify(box));
+  assert.ok(await noHorizontalScroll(p));
+});
+
+test('a new instructor’s empty Team Board points to creating a session', async () => {
+  await signup(e2e.base, 'Nia New', 'nia@example.test', { role: 'instructor' });
+  const p = await tabletPage(e2e, SMALL);
+  await signIn(p, e2e, 'nia@example.test', 'password-123');
+  await p.goto2('board');
+  await p.getByRole('link', { name: 'Create a session' }).tap();
+  await p.getByRole('heading', { name: 'New session' }).waitFor();
+  assert.deepEqual(p.errors, []);
+});
+
+test('small phone: no staff screen scrolls sideways', async () => {
+  const p = await tabletPage(e2e, SMALL);
+  await signIn(p, e2e, 'admin@example.test');
+  const sid = e2e.db.prepare('SELECT id FROM training_sessions ORDER BY id').get().id;
+  const routes = ['sessions', 'sessions/' + sid, 'range', 'board', ...['people', 'orgs', 'users', 'courses', 'import', 'settings', 'billing', 'activity'].map((t) => 'admin/' + t),
+    ...['', '/roster', '/sessions', '/settings'].map((t) => 'church/1' + t)];
+  const wide = [];
+  for (const r of routes) {
+    await p.goto2(r);
+    await p.locator('main .loading').waitFor({ state: 'detached' });
+    if (!await noHorizontalScroll(p)) wide.push(`${r}: ${(await wideElements(p)).filter((x) => !x.startsWith('a "')).join('; ')}`);
+  }
+  assert.deepEqual(wide, []);
+  assert.deepEqual(p.errors, []);
 });

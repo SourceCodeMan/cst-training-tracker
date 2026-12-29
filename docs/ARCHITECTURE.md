@@ -48,3 +48,9 @@ Schema changes are append-only migrations in `src/db.js`, tested against every o
 
 ## Billing (not charging yet; see docs/BILLING.md)
 `billing_accounts` already exists (owner = organization *or* person, plan, status, seat limit, provider ids) and every "add a person" path (sign-up with a join code, organization admin add, admin add, roster import) goes through `billing.canAddPeople()`. Turning billing on later is a change in one place plus a payment provider.
+
+## Running the live site
+
+- **Nightly backup:** the server writes `<data>/backups/daily-YYYY-MM-DD.db` once a day and keeps the newest 14 (`src/autoBackup.js`). To restore: stop the app, copy one over `cst.db`, delete `cst.db-wal` and `cst.db-shm`, start it. These copies are on the same server, so they do not protect against losing the server.
+- **One address:** with `COOKIE_SECURE=1`, `http://` and `www.` visitors are redirected to the `https://` address.
+- **Updates show at once:** pages and scripts are sent with `Cache-Control: private, no-cache`. Without `private`, Cloudflare replaces it with its own 4-hour browser cache.

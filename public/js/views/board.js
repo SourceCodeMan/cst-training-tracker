@@ -1,4 +1,4 @@
-import { h, clear, toast, fmtValue, fmtGoal, fmtTime, fmtDate, groupClass, debounce } from '../util.js';
+import { h, clear, toast, nPeople, fmtValue, fmtGoal, fmtTime, fmtDate, groupClass, debounce } from '../util.js';
 import * as A from '../api.js';
 
 const SUBTITLE = { ro_attend: 'attended', ro_target: 'on target / A-zone', a2: '2 body · 20 rds', a3: '3 body · 30 rds', a2p1: '2 body 1 head · 30 rds', h3: '3 head · 30 rds', cc_qual: 'on target / A-zone', fast: '2 head, reload, 4 body', four_corners: 'qual course' };
@@ -145,12 +145,16 @@ export async function teamBoard(el) {
     clear(area);
     let view = data;
     if (churchFilter) { const rows = data.rows.filter((r) => (r.org_name || 'Independent') === churchFilter); view = { ...data, rows, summary: summarizeRows(rows, data.items) }; }
-    sub.textContent = `${scope === 'mine' ? mine.name + ' only' : 'Everyone in this session'} · sorted by ${(data.items.find((i) => i.key === sort) || { name: sort }).name} · ${view.rows.length} people`;
+    sub.textContent = `${scope === 'mine' ? mine.name + ' only' : 'Everyone in this session'} · sorted by ${(data.items.find((i) => i.key === sort) || { name: sort }).name} · ${nPeople(view.rows.length)}`;
     area.append(boardTable(view, { sort, dir, search, onSort: async (k) => { if (sort === k) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = k; dir = 'asc'; } await load(); } }));
   };
   const query = () => `sort=${encodeURIComponent(sort)}&dir=${dir}${session ? '&session=' + session : ''}${scope === 'mine' ? '&org=' + mine.id : ''}`;
   async function load() {
     data = await A.get('/board?' + query());
+    if (data.session == null && me.roles.instructor) {
+      clear(el).append(h('div', { class: 'card' }, h('h1', null, 'Team Board'), h('p', null, 'You have no sessions yet. Create one and add shooters, and everyone\u2019s scores show here.'), h('a', { class: 'btn', href: '#/sessions' }, 'Create a session')));
+      return;
+    }
     if (data.session == null) { clear(el).append(noSessionCard(), previewBoard(data, me)); return; }
     session = String(data.session);
     title.textContent = `${data.sessionName} · ${data.programName}`;

@@ -1,0 +1,30 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { openDb } = require('../../src/db');
+const { dailyBackup, KEEP } = require('../../src/autoBackup');
+
+test('daily backup: one readable copy a day, the newest two weeks kept, other files left alone', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cst-daily-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const db = openDb(path.join(dir, 'cst.db')), out = path.join(dir, 'backups');
+  t.after(() => { try { db.close(); } catch { /* closed below */ } });
+  db.prepare("INSERT INTO orgs (name,join_code) VALUES ('First Church','AAAAAA')").run();
+  const file = dailyBackup(db, out, new Date(2026, 11, 1, 1));
+  assert.equal(path.basename(file), 'daily-2026-12-01.db');
+  assert.equal(dailyBackup(db, out, new Date(2026, 11, 1, 23)), null, 'already done today');
+  const copy = openDb(file);
+  assert.equal(copy.prepare('SELECT name FROM orgs').get().name, 'First Church');
+  copy.close();
+  fs.writeFileSync(path.join(out, 'pre-deploy.db'), 'mine');
+  fs.writeFileSync(path.join(out, 'daily-2026-12-02.db.tmp'), 'left by a crash');
+  for (let d = 2; d <= 20; d++) dailyBackup(db, out, new Date(2026, 11, d, 1));
+  const kept = fs.readdirSync(out).sort();
+  assert.equal(kept.filter((f) => f.startsWith('daily-')).length, KEEP);
+  assert.equal(kept[0], 'daily-2026-12-07.db');
+  assert.ok(kept.includes('pre-deploy.db'));
+  db.close();
+});
