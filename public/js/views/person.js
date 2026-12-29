@@ -8,7 +8,7 @@ import { fmtClock, fmtDay } from '../util.js';
 export async function myScores(el) {
   const me = state.me;
   if (!me.person) {
-    el.append(h('div', { class: 'card' }, h('h1', null, 'No participant profile'), h('p', null, 'You are signed in as an organization or program admin and are not on a roster as a shooter.'),
+    el.append(h('div', { class: 'card' }, h('h1', null, 'My Scores'), h('p', null, 'You are not set up as a shooter yet. Add yourself to sign up for classes and see your own scores here.'),
       h('button', { class: 'btn', onclick: async () => { await A.post('/auth/participant'); await refreshMe(); render(); } }, 'Add me as a participant')));
     return;
   }

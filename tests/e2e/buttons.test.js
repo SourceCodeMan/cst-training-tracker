@@ -244,6 +244,8 @@ test('instructor: every button', async () => {
 });
 
 test('range officer: every button', async () => {
+  // The instructor's sweep above presses "Remove" on this officer too, so give the role back.
+  e2e.db.prepare("INSERT OR IGNORE INTO session_staff (session_id,user_id,role) SELECT s.id,u.id,'officer' FROM training_sessions s, users u WHERE u.email='ro@example.test' AND s.owner_user_id=(SELECT id FROM users WHERE email='instructor@example.test')").run();
   await sweep('Range officer', 'ro@example.test', ['range', 'board', 'me']);
   check('Range officer');
 });
